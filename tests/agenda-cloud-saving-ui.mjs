@@ -160,7 +160,7 @@ try{
  await standard.page.getByTestId('appointment-'+visit.id).click();await standard.page.getByRole('menuitem',{name:'Ver agendamento',exact:true}).click();
  const editDetails=standard.page.getByTestId('appointment-details-window');await editDetails.getByLabel('Observações',{exact:true}).fill('Observação editada QA');await editDetails.getByRole('button',{name:'Salvar agendamento',exact:true}).click();await editDetails.waitFor({state:'hidden'});await saved(standard);
  assert.deepEqual(records.get('appointments:'+visit.id).data.invoice,invoice);assert.equal(records.get('appointments:'+visit.id).data.notes,'Observação editada QA');
- // Different professionals share a time; capacity is checked in browser and API for either role.
+ // Simultaneous appointments have no clinic-wide or per-professional cap.
  const admin=await session('admin',process.env.AVVI_TEST_ADMIN_PASSWORD);await saved(admin);
  for(const pro of ['ana','bia','third']){await book(admin,pro,14,'Paciente paralelo '+pro);await saved(admin);}
  const sharedVisit=appointmentFor('Paciente paralelo bia');
@@ -174,9 +174,9 @@ try{
  console.log('PASS: two users share new bookings and closures/reversals on return/manual refresh without reload or continuous polling; later saves preserve the other user’s bookings.');
  await admin.page.reload();await saved(admin);
  const fourthSlot=admin.page.locator('[data-agenda-slot][data-professional-id="fourth"][data-hour="14"]');await fourthSlot.getByRole('button').click();await admin.page.getByRole('menuitem',{name:'Novo agendamento',exact:true}).click();
- const details=admin.page.getByTestId('appointment-details-window');await details.getByLabel('Nome do paciente',{exact:true}).fill('Paciente excedente');await details.getByLabel('Telefone',{exact:true}).fill('(98) 99999-1234');await selectSearchOption(details,'Serviço','Serviço QA');await details.getByRole('button',{name:'Salvar agendamento',exact:true}).click();await details.getByRole('alert').filter({hasText:/3.*simult/}).waitFor();assert.equal(appointmentFor('Paciente excedente'),undefined);await details.getByRole('button',{name:'Fechar',exact:true}).click();
+ const details=admin.page.getByTestId('appointment-details-window');await details.getByLabel('Nome do paciente',{exact:true}).fill('Paciente excedente');await details.getByLabel('Telefone',{exact:true}).fill('(98) 99999-1234');await selectSearchOption(details,'Serviço','Serviço QA');await details.getByRole('button',{name:'Salvar agendamento',exact:true}).click();await details.waitFor({state:'hidden'});await saved(admin);assert.ok(appointmentFor('Paciente excedente'));
  const fourth={id:'fourth-overflow',professionalId:'fourth',patientId:'patient',startsAt:date+'T14:00:00',endsAt:date+'T15:00:00',eventType:'Novo Agendamento',status:'Agendado',notes:''};
- for(const s of [standard,admin])assert.equal((await s.context.request.post(origin+'/api/access/data',{data:{upserts:[{entity:'appointments',record_id:fourth.id,data:fourth}]}})).status(),409);
+ for(const s of [standard,admin])assert.equal((await s.context.request.post(origin+'/api/access/data',{data:{upserts:[{entity:'appointments',record_id:fourth.id,data:fourth}]}})).status(),200);
  const adminVisit=appointmentFor('Paciente paralelo ana');await admin.page.getByTestId('appointment-'+adminVisit.id).click();await admin.page.getByRole('menuitem',{name:'Fechar conta',exact:true}).click();const adminCheckout=admin.page.getByRole('dialog',{name:/Fechamento de conta/i});
  await adminCheckout.getByRole('button',{name:'Produtos',exact:true}).click();await adminCheckout.getByRole('combobox',{name:'Adicionar produto ao consumo'}).fill('Produto QA');await adminCheckout.getByRole('option').first().click();await adminCheckout.getByRole('button',{name:'Adicionar produto',exact:true}).click();await adminCheckout.getByLabel('Receber por Pix',{exact:true}).check();await adminCheckout.getByRole('button',{name:'Fechar Conta',exact:true}).click();await adminCheckout.waitFor({state:'hidden'});await saved(admin);
  assert.equal(records.get('appointments:'+adminVisit.id).data.accountClosed,true);assert.equal(records.get('inventory:stock').data.quantity,9);
@@ -236,20 +236,21 @@ try{
  await admin.page.getByRole('dialog',{name:'Detalhes do fechamento',exact:true}).getByText('Saldo em aberto:',{exact:true}).locator('..').filter({hasText:'200,00'}).waitFor();
  await admin.page.getByRole('button',{name:'Fechar detalhes do fechamento',exact:true}).click();
  console.log('PASS: standard user saves partial-payment debt through protected API; only received money becomes revenue and administrator sees the remaining debt in the shared closure.');
- // Reactivating the old cancellation still rejects a real occupied interval.
+ // Reactivating the old cancellation allows simultaneous appointments.
  const restore=await admin.context.request.post(origin+'/api/access/data',{data:{upserts:[{entity:'appointments',record_id:'past-cancelled',data:{...records.get('appointments:past-cancelled').data,status:'Confirmado'}}]}});
- assert.equal(restore.status(),409);assert.match((await restore.json()).error,/reservado/);
+ assert.equal(restore.status(),200);assert.equal(records.get('appointments:past-cancelled').data.status,'Confirmado');
+ await admin.context.request.post(origin+'/api/access/data',{data:{upserts:[{entity:'appointments',record_id:'past-cancelled',data:{...records.get('appointments:past-cancelled').data,status:'Cancelado'}}]}});
  // A shared refresh between selection and click must open the form, then explain
  // the conflict on save, rather than turning Novo agendamento into a silent no-op.
  await standard.page.locator('[data-agenda-slot][data-professional-id="ana"][data-hour="11"]').getByRole('button').click();
- put('appointments',{id:'past-remote',patientId:'patient',professionalId:'ana',startsAt:past+'T11:00:00',endsAt:past+'T12:00:00',eventType:'Novo Agendamento',status:'Agendado',notes:''});
+ put('appointments',{id:'past-remote',professionalId:'ana',startsAt:past+'T11:00:00',endsAt:past+'T12:00:00',eventType:'Registrar Ausência',status:'Agendado',notes:''});
  await standard.page.evaluate(()=>window.dispatchEvent(new Event('focus')));await standard.page.getByTestId('appointment-past-remote').waitFor({timeout:20000});
  await standard.page.getByRole('menuitem',{name:'Novo agendamento',exact:true}).click();
  const pastForm=standard.page.getByTestId('appointment-details-window');await pastForm.waitFor();
  await pastForm.getByLabel('Nome do paciente',{exact:true}).fill('Paciente conflito histórico QA');await pastForm.getByLabel('Telefone',{exact:true}).fill('(98) 99999-1234');
  await selectSearchOption(pastForm,'Serviço','Serviço QA');
  await pastForm.getByRole('button',{name:'Salvar agendamento',exact:true}).click();
- await pastForm.getByRole('alert').filter({hasText:/reservado/}).waitFor();
+ await pastForm.getByRole('alert').filter({hasText:/ausente/}).waitFor();
  assert.equal(appointmentFor('Paciente conflito histórico QA'),undefined);
  assert.equal([...records.values()].some(row=>row.entity==='patients'&&row.data.name==='Paciente conflito histórico QA'),false);
  await pastForm.getByRole('button',{name:'Fechar',exact:true}).click();
@@ -281,9 +282,10 @@ try{
  assert.equal(await untouchedForm.getByLabel('Nome do paciente',{exact:true}).inputValue(),'Rascunho que deve permanecer');assert.equal(navigationRequests.length,navigationBefore,'Shared updates must never reload the page');await untouchedForm.getByRole('button',{name:'Fechar',exact:true}).click();
  console.log('PASS: a stuck standard checkout survives reload, rebases product/gift consumption over another user’s stock changes, reaches the administrator and stops blocking subsequent bookings; automatic updates preserve open forms without page reload.');
  // Reproduce the clinic screenshot: a previously persisted pending closure now
- // overlaps a cloud booking. It must remain recoverable without poisoning saves.
+ // overlaps an explicit absence. It must remain recoverable without poisoning saves.
  const blockedId='local-conflict',blockedAccount='local-conflict-account';
  const sourceVisit=records.get('appointments:'+concurrentVisit.id).data;
+ put('appointments',{id:'pending-absence',professionalId:sourceVisit.professionalId,startsAt:sourceVisit.startsAt,endsAt:sourceVisit.endsAt,eventType:'Registrar Ausência',status:'Agendado',notes:''});
  const conflictVisit=JSON.parse(JSON.stringify(sourceVisit).replaceAll(sourceVisit.closedAccount.id,blockedAccount).replaceAll(sourceVisit.id,blockedId));
  conflictVisit.patientId='local-conflict-patient';conflictVisit.closedAccount.patientId='local-conflict-patient';
  const conflictEntry=JSON.parse(JSON.stringify(records.get('financial_entries:'+sourceVisit.closedAccount.generatedEntryId).data).replaceAll(sourceVisit.closedAccount.id,blockedAccount).replaceAll(sourceVisit.id,blockedId));conflictEntry.patientId='local-conflict-patient';
@@ -307,7 +309,7 @@ try{
  standard.page.once('dialog',dialog=>dialog.accept());await conflictPanel.getByRole('button',{name:'Descartar esta tentativa',exact:true}).click();await conflictPanel.waitFor({state:'hidden'});await saved(standard);
  assert.equal(records.has('appointments:'+concurrentVisit.id),true);assert.equal(records.get('appointments:'+concurrentVisit.id).data.accountClosed,true);assert.equal(records.has('appointments:'+blockedId),false);assert.equal(records.get('inventory:stock').data.quantity,stockBeforeConflict-1);assert.equal(records.get('gifts:gift').data.quantity,giftBeforeConflict);
  await standard.page.reload();await saved(standard);assert.equal(await conflictPanel.count(),0);
- console.log('PASS: an old occupied-slot closure stays in an explicit review panel across reload, without orphan patient/stock/revenue; unrelated bookings reach the administrator, review opens the original patient, canceling discard preserves it and explicit discard retains cloud bookings and clears the persistent warning.');
+ console.log('PASS: an old absence-slot closure stays in an explicit review panel across reload, without orphan patient/stock/revenue; unrelated bookings reach the administrator, review opens the original patient, canceling discard preserves it and explicit discard retains cloud bookings and clears the persistent warning.');
  if(process.env.AVVI_TEST_FULL_STANDARD==='true'){
   put('procedures',{id:'audit-product',name:'Botox estoque QA',price:80,averageCost:30,active:true});
   put('inventory',{id:'audit-stock',procedureId:'audit-product',quantity:5});
@@ -364,7 +366,7 @@ try{
  // cloud and confirm a credit-only account through the protected gateway.
  const creditPatient={id:'credit-qa',name:'Paciente crédito QA',phone:'98999999999',futureCredit:0};
  put('patients',creditPatient);
- const creditVisit={id:'credit-visit',professionalId:'ana',patientId:creditPatient.id,startsAt:date+'T08:00:00',endsAt:date+'T08:30:00',status:'Agendado',eventType:'Novo Agendamento',serviceId:'evaluation',notes:''};
+ const creditVisit={id:'credit-visit',professionalId:'ana',patientId:creditPatient.id,startsAt:date+'T20:30:00',endsAt:date+'T21:00:00',status:'Agendado',eventType:'Novo Agendamento',serviceId:'evaluation',notes:''};
  put('appointments',creditVisit);
  await admin.page.reload();await saved(admin);
  await navigationButton(admin.page,'Agenda').click();
@@ -556,8 +558,8 @@ try{
  }
  console.log('PASS: Agenda Hoje button returns from past/future months to the clinic current date by click/keyboard, uses burned gold and works for admin/standard on desktop and mobile.');
  assert.deepEqual(errors,[]);
- console.log('PASS: admin/standard save past appointments through real gateway, reuse cancelled time, share both ways without reload and persist after reload; cancellation history and reactivation conflicts preserved; remote conflict while menu is open produces an explicit error and no orphan patient.');
- console.log('PASS: administrator saving and reload, three professionals at one time, fourth rejected in browser and server for both roles, lost acknowledgement retries without duplicate patients/bookings. Isolated mock cloud only.');
+ console.log('PASS: admin/standard save past appointments through real gateway, reuse cancelled time, share both ways without reload and persist after reload; cancellation history and simultaneous reactivation preserved; remote conflict while menu is open produces an explicit error and no orphan patient.');
+ console.log('PASS: administrator saving and reload, unlimited simultaneous professionals in browser and server for both roles, lost acknowledgement retries without duplicate patients/bookings. Isolated mock cloud only.');
 }catch(error){console.error(error.message);throw error;}finally{
  mock.closeAllConnections();
  if(browser)await browser.close();

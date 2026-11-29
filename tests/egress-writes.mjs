@@ -43,8 +43,8 @@ try{
  const fresh=visit('fresh','2026-11-10');let result=await save([update(fresh)]);assert.equal(result.status,200);const bookingBytes=bytes;
  assert.ok(bytes<15000,`Ordinary booking must not download 3500 historical appointments (${bytes} bytes)`);
  const bulk=Array.from({length:25},(_,index)=>visit('bulk-'+index,`2026-12-${String(index+1).padStart(2,'0')}`));
- put('appointments',visit('bulk-existing','2026-12-25'));
- result=await save(bulk.map(update));assert.equal(result.status,409,'A conflict in the last group prevents the whole batch');
+ put('appointments',{...visit('bulk-existing','2026-12-25'),eventType:'Registrar Ausência'});
+ result=await save(bulk.map(update));assert.equal(result.status,409,'An absence in the last group prevents the whole batch');
  assert.ok(!records.has('appointments:bulk-0'));
  const bulkConflictBytes=bytes;
  assert.ok(bulkConflictBytes<6000,`Bulk booking must skip 3500 unrelated appointments (${bulkConflictBytes} bytes)`);
@@ -52,19 +52,19 @@ try{
  result=await save(bulk.map(update));assert.equal(result.status,200);assert.ok(records.has('appointments:bulk-24'));
  const closed={...fresh,status:'Finalizado',accountClosed:true,closedAccount:{id:'account',appointmentId:'fresh',patientId:'patient',professionalId:'pro',date:'2026-11-10',procedureLines:[],products:[],payments:[]}};
  result=await save([update(closed)]);assert.equal(result.status,200);const closureBytes=bytes;assert.ok(bytes<20000,'An unmoved closure needs its old record and account-link check, not the entire agenda');
- result=await save([update(visit('conflict','2026-11-10'))]);assert.equal(result.status,409,'Same-professional conflict remains protected');
+ result=await save([update(visit('conflict','2026-11-10'))]);assert.equal(result.status,200,'Same-professional simultaneous appointments are allowed');
  put('appointments',visit('second-room','2026-11-10','other'));put('appointments',visit('third-room','2026-11-10','third'));
- result=await save([update(visit('fourth-room','2026-11-10','fourth'))]);assert.equal(result.status,409,'The room limit must consider every professional');
+ result=await save([update(visit('fourth-room','2026-11-10','fourth'))]);assert.equal(result.status,200,'More than three simultaneous professionals are allowed');
  const cancelled={...visit('cancelled','2026-11-11'),status:'Cancelado'};put('appointments',cancelled);result=await save([update(visit('replacement','2026-11-11'))]);assert.equal(result.status,200);
- result=await save([update({...cancelled,status:'Confirmado'})]);assert.equal(result.status,409,'Reactivating a cancellation cannot bypass conflicts');
- const fractional=visit('fractional','2026-11-12','pro','08:29','08:31');put('appointments',fractional);result=await save([update(visit('rounded-conflict','2026-11-12','pro','08:00','08:30'))]);assert.equal(result.status,409,'Half-hour rounding remains protected');
- put('appointments',visit('overnight','2026-11-12','pro','23:30','23:59'));const overnight=records.get('appointments:overnight').data;overnight.endsAt='2026-11-13T08:15:00';put('appointments',overnight);
- result=await save([update(visit('next-day-conflict','2026-11-13'))]);assert.equal(result.status,409,'An interval beginning on the previous day still blocks the next morning');
+ result=await save([update({...cancelled,status:'Confirmado'})]);assert.equal(result.status,200,'Reactivating a cancellation allows simultaneous appointments');
+ const fractional=visit('fractional','2026-11-12','pro','08:29','08:31');put('appointments',fractional);result=await save([update(visit('rounded-conflict','2026-11-12','pro','08:00','08:30'))]);assert.equal(result.status,200,'Partial overlaps are allowed regardless of half-hour rounding');
+ put('appointments',{...visit('overnight','2026-11-12','pro','23:30','23:59'),eventType:'Registrar Ausência'});const overnight=records.get('appointments:overnight').data;overnight.endsAt='2026-11-13T08:15:00';put('appointments',overnight);
+ result=await save([update(visit('next-day-conflict','2026-11-13'))]);assert.equal(result.status,409,'An absence beginning on the previous day still blocks the next morning');
  const forged={...closed,id:'forged',startsAt:'2026-11-14T08:00:00',endsAt:'2026-11-14T09:00:00',closedAccount:{...closed.closedAccount,appointmentId:'forged'}};
  result=await save([update(forged)]);assert.equal(result.status,403,'An account ID from another appointment remains forbidden even outside the new date');
  for(let i=0;i<550;i++)put('appointments',{...visit('cancelled-page-'+i,'2026-11-15'),status:'Cancelado'});
- put('appointments',visit('zz-active-last-page','2026-11-15'));
- result=await save([update(visit('pagination-conflict','2026-11-15'))]);assert.equal(result.status,409,'An active conflict beyond 500 cancelled records must still be fetched and rejected');
+ put('appointments',{...visit('zz-active-last-page','2026-11-15'),eventType:'Registrar Ausência'});
+ result=await save([update(visit('pagination-conflict','2026-11-15'))]);assert.equal(result.status,409,'An absence beyond 500 cancelled records must still be fetched and enforced');
  const form={id:'new-form',patientId:'patient',professionalId:'pro',date:'2026-11-10',templateVersion:1,answers:{name:'Paciente QA',bruxism:'Sim',bruxismOptions:['Dormindo']}};
  result=await save([{entity:'anamneses',record_id:form.id,data:form}]);assert.equal(result.status,200);const clinicalBytes=bytes;assert.ok(bytes<10000,'Creating a clinical form must not download every form or patient');
  const revision={...records.get('anamneses:new-form').data,answers:{...form.answers,bruxism:'Não'}};result=await save([{entity:'anamneses',record_id:form.id,data:revision}]);assert.equal(result.status,200);assert.equal(records.get('anamneses:new-form').data.answers.bruxism,'Não');assert.ok(bytes<10000);
@@ -115,5 +115,5 @@ try{
  assert.equal(records.get('gifts:'+gift.id).data.quantity,4);
  result=await save([{entity:'inventory',record_id:stock.id,data:{...stock,quantity:99}}]);assert.equal(result.status,403,'The stock limit still blocks arbitrary quantity changes');
  failReads=true;result=await save([update({...fresh,notes:'pending'})]);assert.equal(result.status,503,'A failed targeted read must never be treated as an empty agenda');assert.equal(records.get('appointments:fresh').data.accountClosed,true);failReads=false;
- console.log(`PASS: booking ${bookingBytes} B, 25-slot conflict ${bulkConflictBytes} B, closure ${closureBytes} B, clinical create ${clinicalBytes} B, patient edit ${patientBytes} B and stock/gift checkout ${stockBytes} B in isolated fixtures. Conflict, permission, stock and read-failure checks preserved.`);
+ console.log(`PASS: booking ${bookingBytes} B, 25-slot conflict ${bulkConflictBytes} B, closure ${closureBytes} B, clinical create ${clinicalBytes} B, patient edit ${patientBytes} B and stock/gift checkout ${stockBytes} B in isolated fixtures. Absence, permission, stock and read-failure checks preserved; simultaneous visits allowed.`);
 }finally{globalThis.fetch=originalFetch;assert.equal(path.dirname(path.resolve(dir)),path.resolve(os.tmpdir()));fs.rmSync(dir,{recursive:true,force:true});}

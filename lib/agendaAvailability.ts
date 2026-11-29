@@ -25,7 +25,7 @@ export function overlappingAppointments(appointments: Appointment[], slot: Agend
 }
 export function slotAvailable(professionals: Professional[], appointments: Appointment[], slot: AgendaSlot) {
   const professional = professionals.find(item => item.id === slot.professionalId);
-  return !!professional?.active && agendaSlots.includes(slot.hour) && !shiftClosed(professional, slot.date, slot.hour) && !overlappingAppointments(appointments, slot).some(item => item.status !== "Cancelado");
+  return !!professional?.active && agendaSlots.includes(slot.hour) && !shiftClosed(professional, slot.date, slot.hour) && !overlappingAppointments(appointments, slot).some(item => isAbsence(item) && item.status !== "Cancelado");
 }
 export function rectangleSlots(date: string, ids: string[], origin: { professionalId: string; hour: number }, target: { professionalId: string; hour: number }): AgendaSlot[] {
   const from = ids.indexOf(origin.professionalId), to = ids.indexOf(target.professionalId);
@@ -39,7 +39,7 @@ export function bookingDuration(slots: AgendaSlot[], professionalId: string) {
 }
 export function newAbsences(professionals: Professional[], appointments: Appointment[], slots: AgendaSlot[], id: () => string): Appointment[] {
   const result: Appointment[] = [];
-  for (const slot of slots) if (slotAvailable(professionals, [...appointments, ...result], slot)) result.push({ id: id(), professionalId: slot.professionalId, startsAt: slotTimestamp(slot.date, slot.hour), endsAt: slotTimestamp(slot.date, slot.hour + 0.5), status: "Agendado", eventType: "Registrar Ausência", notes: "", services: [] });
+  for (const slot of slots) if (slotAvailable(professionals, [...appointments, ...result], slot) && !overlappingAppointments([...appointments, ...result], slot).some(item => item.status !== "Cancelado")) result.push({ id: id(), professionalId: slot.professionalId, startsAt: slotTimestamp(slot.date, slot.hour), endsAt: slotTimestamp(slot.date, slot.hour + 0.5), status: "Agendado", eventType: "Registrar Ausência", notes: "", services: [] });
   return result;
 }
 // Reserve each touched half-hour; keep the exact service duration in the saved appointment.
@@ -64,25 +64,8 @@ export function appointmentAvailabilityError(professional: Pick<Professional, "i
     return other && other.start < interval.end && other.end > interval.start;
   });
   if (conflicts.some(isAbsence)) return "O profissional está ausente nesse horário. Remova a ausência para agendar.";
-  if (conflicts.length) return "Este horário já está reservado para outro atendimento deste profissional. Escolha um intervalo livre.";
-  // Absence markers occupy a professional's schedule, but never a treatment room.
-  if (eventType === "Registrar Ausência") return "";
-  const boundaries: { time: string; professionalId: string; delta: number }[] = [];
-  for (const appointment of appointments) {
-    if (appointment.id === editingId || isAbsence(appointment) || appointment.status === "Cancelado") continue;
-    const other = reservedInterval(appointment.startsAt, appointment.endsAt);
-    if (!other || other.start >= interval.end || other.end <= interval.start) continue;
-    boundaries.push({ time: other.start < interval.start ? interval.start : other.start, professionalId: appointment.professionalId, delta: 1 },
-      { time: other.end > interval.end ? interval.end : other.end, professionalId: appointment.professionalId, delta: -1 });
-  }
-  // Endings release their room before another appointment starts at the same time.
-  boundaries.sort((a, b) => a.time.localeCompare(b.time) || a.delta - b.delta);
-  const occupied = new Map<string, number>();
-  for (const boundary of boundaries) {
-    const count = (occupied.get(boundary.professionalId) ?? 0) + boundary.delta;
-    if (count) occupied.set(boundary.professionalId, count); else occupied.delete(boundary.professionalId);
-    if (occupied.size >= 3) return "A clínica permite até 3 pacientes simultâneos, com profissionais diferentes. Escolha outro horário.";
-  }
+  // Regular appointments can share any interval. Absence markers still block work.
+  if (eventType === "Registrar Ausência" && conflicts.length) return "Este horário já tem atendimento. Escolha um intervalo livre para registrar a ausência.";
   return "";
 }
 

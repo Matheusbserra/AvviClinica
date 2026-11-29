@@ -33,17 +33,17 @@ assert.equal(a.newAbsences(professionals,[...absences,occupied],selection,()=>"d
 assert.match(a.appointmentAvailabilityError(professionals[0],[],monday+"T09:00:00",monday+"T10:00:00"),/fechada/);
 assert.match(a.appointmentAvailabilityError(professionals[1],absences,saturday+"T09:30:00",saturday+"T10:30:00"),/ausente/);
 assert.equal(a.newAbsences(professionals,[],[{date:monday,professionalId:"ana",hour:8},{date:monday,professionalId:"off",hour:14}],()=>"blocked").length,0);
-console.log("PASS: weekly closure boundaries, reverse rectangular selection, contiguous booking duration, overlapping patient protection, idempotent absence selection and booking conflict validation.");
+console.log("PASS: weekly closure boundaries, reverse rectangular selection, contiguous booking duration, occupied-slot absence protection, idempotent absence selection and explicit absence validation.");
 
 assert.deepEqual(a.reservedInterval("2026-10-10T08:00:00","2026-10-10T09:20:00"), {start:"2026-10-10T08:00:00",end:"2026-10-10T09:30:00"});
 assert.deepEqual(a.reservedInterval("2026-10-10T08:30:00","2026-10-10T10:00:00"), {start:"2026-10-10T08:30:00",end:"2026-10-10T10:00:00"});
 assert.equal(a.reservedInterval("bad","bad"),null);
 const longVisit={id:"long",professionalId:"bia",startsAt:saturday+"T08:00:00",endsAt:saturday+"T09:20:00"};
-assert.match(a.appointmentAvailabilityError(professionals[1],[longVisit],saturday+"T09:15:00",saturday+"T09:45:00"),/reservado/);
+assert.equal(a.appointmentAvailabilityError(professionals[1],[longVisit],saturday+"T09:15:00",saturday+"T09:45:00"),"");
 assert.equal(a.appointmentAvailabilityError(professionals[1],[longVisit],saturday+"T10:00:00",saturday+"T11:00:00"),"");
 assert.equal(a.appointmentAvailabilityError(professionals[1],[longVisit],longVisit.startsAt,longVisit.endsAt,"long"),"");
 assert.match(a.appointmentAvailabilityError(professionals[0],[],"2026-10-11T20:00:00","2026-10-12T09:00:00"),/fechada/);
-console.log("PASS: half-hour reservation rounds the final partial block up, exact endings release the next half-hour, overlap is rejected, own edit is excluded and recurring closure covers following days.");
+console.log("PASS: half-hour reservation rounds the final partial block up, exact endings release the next half-hour, ordinary overlaps are allowed, own edit is excluded and recurring closure covers following days.");
 
 assert.equal(a.slotTime(8.5),"08:30");assert.equal(a.slotTime(20.5),"20:30");
 assert.equal(a.slotAvailable(professionals,[],{date:saturday,professionalId:"bia",hour:20.5}),true);
@@ -60,17 +60,17 @@ const visit=(id,professionalId,start='09:00',end='10:00',extra={})=>({id,profess
 const parallel=[visit('one','one'),visit('two','two'),visit('three','three')],fourth={id:'four',active:true};
 assert.equal(a.appointmentAvailabilityError(fourth,parallel.slice(0,1),parallel[0].startsAt,parallel[0].endsAt),'');
 assert.equal(a.appointmentAvailabilityError(fourth,parallel.slice(0,2),parallel[0].startsAt,parallel[0].endsAt),'');
-assert.match(a.appointmentAvailabilityError(fourth,parallel,parallel[0].startsAt,parallel[0].endsAt),/3.*simult/);
+assert.equal(a.appointmentAvailabilityError(fourth,parallel,parallel[0].startsAt,parallel[0].endsAt),"");
 assert.equal(a.appointmentAvailabilityError(fourth,parallel,saturday+'T10:00:00',saturday+'T10:30:00'),'');
 assert.equal(a.appointmentAvailabilityError({...fourth,id:'three'},parallel,parallel[2].startsAt,parallel[2].endsAt,'three'),'');
-assert.match(a.appointmentAvailabilityError({...fourth,id:'one'},parallel.slice(0,1),parallel[0].startsAt,parallel[0].endsAt),/reservado/);
-assert.match(a.appointmentAvailabilityError(fourth,parallel,saturday+'T09:45:00',saturday+'T10:15:00'),/3.*simult/);
+assert.equal(a.appointmentAvailabilityError({...fourth,id:'one'},parallel.slice(0,1),parallel[0].startsAt,parallel[0].endsAt),"");
+assert.equal(a.appointmentAvailabilityError(fourth,parallel,saturday+'T09:45:00',saturday+'T10:15:00'),"");
 assert.equal(a.appointmentAvailabilityError(fourth,parallel,parallel[0].startsAt,parallel[0].endsAt,undefined,'Registrar Ausência'),'');
 assert.equal(a.appointmentAvailabilityError(fourth,[...parallel.slice(0,2),{...parallel[2],eventType:'Registrar Ausência'}],parallel[0].startsAt,parallel[0].endsAt),'');
 assert.equal(a.appointmentAvailabilityError(fourth,[...parallel.slice(0,2),{...parallel[2],status:'Cancelado'}],parallel[0].startsAt,parallel[0].endsAt),'');
 // A long booking can intersect many different visits without exceeding capacity at any instant.
 assert.equal(a.appointmentAvailabilityError(fourth,[visit('a','a','08:00','09:00'),visit('b','b','09:00','10:00'),visit('c','c','10:00','11:00')],saturday+'T08:00:00',saturday+'T11:00:00'),'');
-console.log('PASS: up to three different professionals concurrently, fourth rejected, partial overlaps and resizing, own edit and adjacent times, absences/cancellations excluded from clinic capacity and peak occupancy rather than total overlapping records.');
+console.log('PASS: unlimited simultaneous appointments with the same or different professionals, partial overlaps and resizing, own edit and adjacent times, adjacency, explicit absences and cancellation history preserved.');
 
 // Past dates remain bookable; a cancelled record is history, not a reservation.
 for(const date of ['2025-10-10','2026-07-15']){
@@ -81,8 +81,14 @@ for(const date of ['2025-10-10','2026-07-15']){
  assert.equal(a.appointmentAvailabilityError(professionals[1],[cancelled],cancelled.startsAt,cancelled.endsAt),'');
  assert.equal(a.overlappingAppointments([cancelled],slot).length,1,'Keep cancelled records available to the visibility filter');
  const active={...cancelled,id:'active',status:'Confirmado'};
- assert.equal(a.slotAvailable(professionals,[active],slot),false);
- assert.match(a.appointmentAvailabilityError(professionals[1],[cancelled,active],cancelled.startsAt,cancelled.endsAt),/reservado/);
+ assert.equal(a.slotAvailable(professionals,[active],slot),true);
+ assert.equal(a.appointmentAvailabilityError(professionals[1],[cancelled,active],cancelled.startsAt,cancelled.endsAt),"");
  assert.equal(a.newAbsences(professionals,[cancelled],[slot],()=> 'absence-after-cancel').length,1);
 }
-console.log('PASS: past dates allowed, cancelled slots reusable without deleting history, active appointments still block double booking.');
+console.log('PASS: past dates allowed, cancelled slots reusable without deleting history, active appointments allow additional simultaneous visits.');
+
+const many=Array.from({length:50},(_,i)=>visit('same-'+i,'bia'));
+assert.equal(a.appointmentAvailabilityError(professionals[1],many,saturday+'T09:00:00',saturday+'T10:00:00'),'','No limit for one professional');
+assert.equal(a.appointmentAvailabilityError(fourth,Array.from({length:50},(_,i)=>visit('different-'+i,'pro-'+i)),saturday+'T09:00:00',saturday+'T10:00:00'),'','No clinic-wide room limit');
+assert.match(a.appointmentAvailabilityError(professionals[1],[{...many[0],eventType:'Registrar Ausência'}],many[0].startsAt,many[0].endsAt),/ausente/);
+assert.match(a.appointmentAvailabilityError(professionals[1],many,many[0].startsAt,many[0].endsAt,undefined,'Registrar Ausência'),/atendimento/);

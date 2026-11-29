@@ -54,12 +54,18 @@ try {
  assert.deepEqual(remote.inventory, [{ id: 'stock', procedureId: 'product', quantity: 15 }], 'Recovery never mutates the acknowledged cloud baseline');
  const partition = fs.existsSync('lib/agendaSync.ts') ? (await import(pathToFileURL(path.join(directory, 'agendaSync.mjs')).href)).saveableAgendaSnapshot : (_baseline, data) => ({ data, conflicts: [] });
  const slot = { professionalId: 'professional', startsAt: '2026-10-08T09:00:00', endsAt: '2026-10-08T10:00:00', status: 'Agendado', eventType: 'Novo Agendamento', notes: '' };
- const bookedCloud = persistence.normalizeSnapshot({ ...baseline, professionals: [{ id: 'professional', name: 'Profissional QA', active: true }], patients: [{ id: 'patient', name: 'Paciente existente', futureCredit: 0 }], appointments: [{ ...slot, id: 'occupied', patientId: 'patient' }] });
+ const bookedCloud = persistence.normalizeSnapshot({ ...baseline, professionals: [{ id: 'professional', name: 'Profissional QA', active: true }], patients: [{ id: 'patient', name: 'Paciente existente', futureCredit: 0 }], appointments: [{ ...slot, id: 'occupied', patientId: 'patient', eventType: 'Registrar Ausência' }] });
  const blocked = { ...closed, ...slot, id: 'blocked', patientId: 'pending-patient', closedAccount: { ...closed.closedAccount, id: 'blocked-account', appointmentId: 'blocked', patientId: 'pending-patient', creditAdded: 20, generatedEntryId: 'procedure-account-blocked-account' } };
  const good = { ...slot, id: 'good', patientId: 'patient', startsAt: '2026-10-08T11:00:00', endsAt: '2026-10-08T12:00:00' };
  const conflictDraft = { ...bookedCloud, appointments: [...bookedCloud.appointments, blocked, good], patients: [...bookedCloud.patients, { id: 'pending-patient', name: 'Paciente em conflito', futureCredit: 20 }], inventory: [{ ...baseline.inventory[0], quantity: 8 }], gifts: [{ ...baseline.gifts[0], quantity: 3 }], financial_entries: [{ id: 'procedure-account-blocked-account', appointmentId: 'blocked', sourceAccountId: 'blocked-account' }], revenues: [{ id: 'receita-entry-blocked-account', sourceFinancialEntryId: 'blocked-account', total: 300 }], fixed_costs: [{ id: 'taxa-maquininha-blocked-account', sourceFinancialEntryId: 'blocked-account', value: 3 }] };
  const safe = partition(bookedCloud, conflictDraft);
- assert.equal(safe.conflicts.length, 1, 'The persistent occupied-slot error must identify the pending appointment instead of poisoning every save');
+ const ordinary = row => row.id === 'occupied' ? { ...row, eventType: 'Novo Agendamento' } : row;
+ const ordinaryBaseline = { ...bookedCloud, appointments: bookedCloud.appointments.map(ordinary) };
+ const ordinaryDraft = { ...conflictDraft, appointments: conflictDraft.appointments.map(ordinary) };
+ const parallelSafe = partition(ordinaryBaseline, ordinaryDraft);
+ assert.equal(parallelSafe.conflicts.length, 0, 'A previously pending overlap with a regular visit is now saveable');
+ assert.equal(parallelSafe.data, ordinaryDraft, 'Allowing parallel visits preserves every linked patient, closure, stock and financial change');
+ assert.equal(safe.conflicts.length, 1, 'The persistent absence-slot error must identify the pending appointment instead of poisoning every save');
  assert.equal(safe.conflicts[0].appointmentId, 'blocked');
  assert.deepEqual(safe.data.appointments.map(row => row.id), ['occupied', 'good']);
  assert.equal(safe.data.patients.some(row => row.id === 'pending-patient'), false, 'Do not save an orphan patient from a blocked booking');
@@ -85,5 +91,5 @@ try {
  const tips = [{ id: 'tip', initialShots: 100, usages: [{ id: 'manual-before', quantity: 2 }, { id: 'linked', appointmentId: blocked.id, quantity: 3 }, { id: 'manual-after', quantity: 4 }] }];
  const shotProjection = partition({ ...movedBaseline, ultraformer_tips: tips }, { ...pendingMove, ultraformer_tips: [{ ...tips[0], usages: [tips[0].usages[0], { ...tips[0].usages[1], quantity: 5 }, tips[0].usages[2]] }] });
  assert.deepEqual(shotProjection.data.ultraformer_tips, tips, 'Restoring a blocked usage preserves the original shot-history order and cannot poison another save with an unrelated tip rewrite');
- console.log('PASS: pending stock/gift recovery and idempotent acknowledgement; occupied-slot conflicts remain local while unrelated bookings and closures save; linked financial rows, shared-patient credit, original cloud closures and orphan prevention stay consistent. Fictional data only.');
+ console.log('PASS: pending stock/gift recovery and idempotent acknowledgement; absence-slot conflicts remain local while unrelated bookings and closures save; linked financial rows, shared-patient credit, original cloud closures and orphan prevention stay consistent. Fictional data only.');
 } finally { fs.rmSync(directory, { recursive: true, force: true }); }

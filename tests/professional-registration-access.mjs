@@ -53,29 +53,31 @@ try{
  const appointment=(id,start,end,professionalId='ana')=>({entity:'appointments',record_id:id,data:{id,professionalId,startsAt:'2026-10-10T'+start+':00',endsAt:'2026-10-10T'+end+':00',eventType:'Novo Agendamento',status:'Agendado',notes:''}});
  assert.equal((await route.POST(req(admin,{upserts:[appointment('first','08:00','09:20')]}))).status,200);
  before=writes;
- response=await route.POST(req(admin,{upserts:[appointment('conflict','09:15','09:45')]}));assert.equal(response.status,409);assert.match((await response.json()).error,/reservado/);assert.equal(writes,before);
+ response=await route.POST(req(admin,{upserts:[appointment('conflict','09:15','09:45')]}));assert.equal(response.status,200);assert.ok(writes>before);assert.equal(records.has('conflict'),true);
  assert.equal((await route.POST(req(admin,{upserts:[appointment('half-next','09:30','10:00')]}))).status,200);
  assert.equal((await route.POST(req(admin,{upserts:[appointment('next','10:00','11:00')]}))).status,200);
  assert.equal((await route.POST(req(admin,change('ana',{closedShifts:[{weekday:6,shift:'morning'}]})))).status,200);
  assert.equal((await route.POST(req(admin,{upserts:[{...records.get('first'),data:{...records.get('first').data,notes:'existing preserved'}}]}))).status,200);
  assert.equal(records.get('first').data.notes,'existing preserved');
  assert.equal((await route.POST(req(admin,{upserts:[appointment('closed','11:00','12:00')]}))).status,409);
- assert.equal((await route.POST(req(admin,{upserts:[appointment('batch-one','16:00','18:00'),appointment('batch-two','17:30','19:00')]}))).status,409);
- assert.equal(records.has('batch-one'),false);
+ assert.equal((await route.POST(req(admin,{upserts:[appointment('batch-one','16:00','18:00'),appointment('batch-two','17:30','19:00')]}))).status,200);
+ assert.equal(records.has('batch-one'),true);
  for(let index=1;index<=5;index++)records.set('parallel-pro-'+index,record('parallel-pro-'+index,'Paralelo '+index,50));
  const parallel=Array.from({length:4},(_,index)=>appointment('parallel-'+index,'14:00','15:00','parallel-pro-'+(index+1)));
  assert.equal((await route.POST(req(admin,{upserts:parallel.slice(0,2)}))).status,200);
  assert.equal((await route.POST(req(admin,{upserts:parallel.slice(2,3)}))).status,200);
- before=writes;response=await route.POST(req(admin,{upserts:parallel.slice(3)}));assert.equal(response.status,409);assert.match((await response.json()).error,/3.*simult/);assert.equal(writes,before);assert.equal(records.has('parallel-3'),false);
+ response=await route.POST(req(admin,{upserts:parallel.slice(3)}));assert.equal(response.status,200);assert.equal(records.has('parallel-3'),true);
  const batch=parallel.map(row=>({...row,record_id:row.record_id+'-batch',data:{...row.data,id:row.data.id+'-batch',startsAt:'2026-10-10T16:00:00',endsAt:'2026-10-10T17:00:00'}}));
- assert.equal((await route.POST(req(admin,{upserts:batch}))).status,409);assert.equal(writes,before);assert.equal(records.has('parallel-0-batch'),false);
- // Restoring a cancellation is a new reservation even if its times never change.
+ assert.equal((await route.POST(req(admin,{upserts:batch}))).status,200);assert.equal(records.has('parallel-0-batch'),true);
+ // Restoring a cancellation can overlap other appointments.
  records.set(parallel[3].record_id,{...parallel[3],data:{...parallel[3].data,status:'Cancelado'}});
- assert.equal((await route.POST(req(admin,{upserts:[{...parallel[3],data:{...parallel[3].data,status:'Confirmado'}}]}))).status,409);assert.equal(writes,before);
+ assert.equal((await route.POST(req(admin,{upserts:[{...parallel[3],data:{...parallel[3].data,status:'Confirmado'}}]}))).status,200);
  const absence=appointment('parallel-absence','14:00','15:00','parallel-pro-5');absence.data.eventType='Registrar Ausência';
  assert.equal((await route.POST(req(admin,{upserts:[absence]}))).status,200);
- console.log('PASS: API allows three simultaneous professionals, rejects a fourth and a four-booking batch before any writes, rechecks restored cancellations, and does not count absences as occupied rooms.');
- console.log('PASS: API rejects half-hour conflicts and closed shifts, allows adjacent half-hour appointments, rejects overlapping appointments in one batch before writing and preserves existing appointments after weekly closures.');
+ const simultaneous=Array.from({length:25},(_,i)=>appointment('unlimited-'+i,'14:00','15:00','parallel-pro-1'));assert.equal((await route.POST(req(admin,{upserts:simultaneous}))).status,200);assert.ok(simultaneous.every(row=>records.has(row.record_id)));
+ before=writes;assert.equal((await route.POST(req(admin,{upserts:[appointment('blocked-by-absence','14:00','15:00','parallel-pro-5')]}))).status,409);assert.equal(writes,before);
+ console.log('PASS: API saves unlimited simultaneous visits for the same or different professionals, batches and restored cancellations; absences still enforced.');
+ console.log('PASS: API allows partial overlaps, adjacent half-hour appointments and overlapping batches, rejects closed shifts and preserves existing appointments after weekly closures.');
  stored[0].version++;assert.equal((await route.GET(req())).status,401);
  console.log('PASS: shared report/registration/strategy scope, deduplication, empty scope rejection, persisted scope, signed sessions revalidate stored permissions, selected-only API/cache, hidden commission, forged commission preserved, unauthorized writes/deletes blocked, weekly rule validation, admin unchanged and session revocation. Isolated files and mock network.');
 }finally{fs.rmSync(dir,{recursive:true,force:true});}

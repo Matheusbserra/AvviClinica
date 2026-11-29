@@ -422,8 +422,8 @@ async function saveData(request: Request, ownsPackageLease?: () => Promise<boole
       }
     }
     if (moved.length) {
-      // Availability needs the slot and status only, including across professionals
-      // for the room limit. Checkout history is read separately by ID.
+      // Availability checks absence markers and closed shifts; parallel visits are allowed.
+      // Checkout history is read separately by ID.
       const projection = "record_id,professionalId:data->>professionalId,startsAt:data->>startsAt,endsAt:data->>endsAt,status:data->>status,eventType:data->>eventType";
       const intervals = [...new Map(moved.flatMap(item => {
         const interval = reservedInterval(item.startsAt, item.endsAt);

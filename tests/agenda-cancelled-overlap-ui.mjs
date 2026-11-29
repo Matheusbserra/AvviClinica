@@ -42,11 +42,11 @@ try{
   assert.ok((await menu.innerText()).includes(id===active.id?'Paciente normal QA':id==='cancel1'?'Cancelada QA 1':'Cancelada QA 2'));
   await page.keyboard.press('Escape');
  }
- await card('cancel1').click();await page.getByRole('menuitem',{name:'Confirmado',exact:true}).click();await page.getByRole('alert').filter({hasText:'reservado'}).waitFor();
- assert.equal((await state()).appointments.find(a=>a.id==='cancel1').status,'Cancelado');
+ await card('cancel1').click();await page.getByRole('menuitem',{name:'Confirmado',exact:true}).click();await page.waitForFunction(key=>JSON.parse(localStorage.getItem(key)).data.appointments.find(a=>a.id==='cancel1').status==='Confirmado',key);
+ await card('cancel1').click();await page.getByRole('menuitem',{name:'Cancelado',exact:true}).click();await page.waitForFunction(key=>JSON.parse(localStorage.getItem(key)).data.appointments.find(a=>a.id==='cancel1').status==='Cancelado',key);
  await toggle().click();for(const id of ['cancel1','cancel2'])assert.equal(await card(id).count(),0);
  assert.ok(Math.abs((await card(active.id).boundingBox()).width-full.width)<2);
- assert.deepEqual(await state(),before,'Visibility and rejected restoration must not change stored records');
+ assert.deepEqual(await state(),before,'Visibility and a confirm/cancel cycle must preserve the original records');
  await page.reload();await tab('Agenda').click();await card(active.id).waitFor();assert.equal(await toggle().getAttribute('aria-pressed'),'false');assert.equal(await card('cancel1').count(),0);
  await toggle().click();await beside(ids);
  await page.screenshot({path:'C:/Users/mathe/.codex/visualizations/2026/10/08/01a11cce-4e90-7ed3-9fab-934e7f183230/agenda-cancelados-lado-a-lado.png'});
@@ -56,5 +56,5 @@ try{
  await page.route('**/api/access',route=>route.fulfill({json:{user}}));await page.setViewportSize({width:390,height:844});await page.reload();await card(active.id).waitFor();assert.equal(await card('cancel1').count(),0);
  await page.getByRole('button',{name:'Abrir calendário e filtros',exact:true}).click();await toggle().click();await page.getByRole('button',{name:'Fechar calendário e filtros',exact:true}).click();await beside(ids);
  assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),true);assert.deepEqual(errors,[]);
- console.log('PASS: replacement booking reuses cancelled time; active card alone/full-width by default; filter displays all overlapping cancellations and active card side by side, each independently clickable; rejected restoration, stored history unchanged, hide/reset on reload, standard user and mobile. Isolated fixtures.');
+ console.log('PASS: replacement booking reuses cancelled time; active card alone/full-width by default; filter displays all overlapping cancellations and active card side by side, each independently clickable; simultaneous restoration, stored history unchanged, hide/reset on reload, standard user and mobile. Isolated fixtures.');
 }finally{await browser.close();}
