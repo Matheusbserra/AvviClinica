@@ -73,6 +73,7 @@ import type { ServicePackage } from "@/lib/servicePackages";
 import { packageSessionError, isPackageSessionTreatment } from "@/lib/packageSessions";
 import { SearchSelect } from "@/app/components/SearchSelect";
 import { matchesSearch } from "@/lib/search";
+import { costFilterFields, costFilterOptions, costFilterValue, emptyCostFilters, filterCosts } from "@/lib/costFilters";
 import { birthdayInPeriod } from "@/lib/patientBirthdays";
 import { History } from "lucide-react";
 import { UltraformerView } from "@/app/components/UltraformerView";
@@ -1601,6 +1602,8 @@ export default function Home() {
     setCosts((current) => [{
       id: id("cost"),
       name: `Pagamento profissional - ${receipt.professionalName}`,
+      costType: "Pagamento Profissional",
+      professionalName: receipt.professionalName,
       category: "Custos variáveis",
       value: total,
       dueDate: issuedAt,
@@ -3416,34 +3419,38 @@ function CostsView({ costForm, setCostForm, costs, setCosts, saveCost }: { costF
   const [periodStart, setPeriodStart] = useState(`${todayKey().slice(0, 7)}-01`);
   const [periodEnd, setPeriodEnd] = useState(format(endOfMonth(parseISO(`${todayKey().slice(0, 7)}-01`)), "yyyy-MM-dd"));
   const [periodMonth, setPeriodMonth] = useState(todayKey().slice(0, 7));
-  const filteredCosts = costs.filter((cost) => isDateInPeriod(cost.dueDate, periodStart, periodEnd));
+  const [costDialogOpen, setCostDialogOpen] = useState(false);
+  const [filters, setFilters] = useState(emptyCostFilters);
+  const filteredCosts = filterCosts(costs, filters, periodStart, periodEnd);
   const filteredTotal = filteredCosts.reduce((sum, cost) => sum + Number(cost.value), 0);
 
   function applyMonthFilter(month: string) {
     setPeriodMonth(month);
+    if (!month) { setPeriodStart(""); setPeriodEnd(""); return; }
     setPeriodStart(`${month}-01`);
     setPeriodEnd(format(endOfMonth(parseISO(`${month}-01`)), "yyyy-MM-dd"));
   }
 
   return (
-    <div className="space-y-4">
-      <Panel>
-        <h3 className="mb-4 text-lg font-bold">Cadastrar custo</h3>
+    <div className="space-y-4" data-testid="costs-view">
+      <div className="flex justify-end"><button type="button" aria-haspopup="dialog" onClick={() => { setCostForm(makeCostForm()); setCostDialogOpen(true); }} className="flex items-center gap-2 rounded-lg bg-avvi-blue px-4 py-2 text-sm font-bold text-white"><Plus size={16}/>Cadastro de custo</button></div>
+      {costDialogOpen && <ClinicalDialog title={costForm.id ? "Editar custo" : "Cadastro de custo"} onClose={() => { setCostDialogOpen(false); setCostForm(makeCostForm()); }} footer={<><button type="button" onClick={() => { setCostDialogOpen(false); setCostForm(makeCostForm()); }} className="rounded-lg border border-avvi-line px-4 py-2 text-sm font-bold">Cancelar</button><button type="submit" form="cost-registration" className="rounded-lg bg-avvi-blue px-5 py-2 text-sm font-bold text-white">Salvar custo</button></>}>
+       <form id="cost-registration" onSubmit={event => { event.preventDefault(); saveCost(); setCostDialogOpen(false); }}>
         <div className="grid gap-3 md:grid-cols-3">
           <FormField label="Nome do custo"><input className="input" value={costForm.name} onChange={(event) => setCostForm({ ...costForm, name: event.target.value })} /></FormField>
           <FormField label="Categoria">
-            <select className="input" value={costForm.category} onChange={(event) => setCostForm({ ...costForm, category: event.target.value })}>
+            <select aria-label="Categoria" className="input" value={costForm.category} onChange={(event) => setCostForm({ ...costForm, category: event.target.value })}>
               <option value="Custos fixos">Custos fixos</option>
               <option value="Custos variáveis">Custos variáveis</option>
             </select>
           </FormField>
-          <FormField label="Tipo"><input className="input" value={costForm.costType ?? ""} onChange={(event) => setCostForm({ ...costForm, costType: event.target.value })} /></FormField>
+          <FormField label="Tipo"><input aria-label="Tipo" className="input" list="registered-cost-types" value={costForm.costType ?? ""} onChange={(event) => setCostForm({ ...costForm, costType: event.target.value })} /><datalist id="registered-cost-types">{costFilterOptions(costs,"costType").filter(item=>item.label).map(item=><option key={item.value} value={item.label}/>)}</datalist></FormField>
           <FormField label="Profissional"><input className="input" value={costForm.professionalName ?? ""} onChange={(event) => setCostForm({ ...costForm, professionalName: event.target.value })} /></FormField>
           <FormField label="Fornecedor"><input className="input" value={costForm.supplier ?? ""} onChange={(event) => setCostForm({ ...costForm, supplier: event.target.value })} /></FormField>
           <FormField label="Valor"><MoneyInput value={Number(costForm.value)} onChange={(value) => setCostForm({ ...costForm, value })} /></FormField>
-          <FormField label="Vencimento"><input className="input" type="date" value={costForm.dueDate} onChange={(event) => setCostForm({ ...costForm, dueDate: event.target.value })} /></FormField>
-          <FormField label="Status"><select className="input" value={costForm.status} onChange={(event) => setCostForm({ ...costForm, status: event.target.value as FixedCostStatus })}>{["Pago", "Pendente", "Atrasado"].map((status) => <option key={status}>{status}</option>)}</select></FormField>
-          <FormField label="Forma de pagamento"><select className="input" value={costForm.paymentMethod} onChange={(event) => setCostForm({ ...costForm, paymentMethod: event.target.value as PaymentMethod, creditInstallments: event.target.value === "Crédito" ? costForm.creditInstallments : 1 })}>{paymentMethods.map((method) => <option key={method}>{method}</option>)}</select></FormField>
+          <FormField label="Vencimento"><input className="input" type="date" required value={costForm.dueDate} onChange={(event) => setCostForm({ ...costForm, dueDate: event.target.value })} /></FormField>
+          <FormField label="Status"><select aria-label="Status" className="input" value={costForm.status} onChange={(event) => setCostForm({ ...costForm, status: event.target.value as FixedCostStatus })}>{["Pago", "Pendente", "Atrasado"].map((status) => <option key={status}>{status}</option>)}</select></FormField>
+          <FormField label="Forma de pagamento"><select aria-label="Forma de pagamento" className="input" value={costForm.paymentMethod} onChange={(event) => setCostForm({ ...costForm, paymentMethod: event.target.value as PaymentMethod, creditInstallments: event.target.value === "Crédito" ? costForm.creditInstallments : 1 })}>{paymentMethods.map((method) => <option key={method}>{method}</option>)}</select></FormField>
           {costForm.paymentMethod === "Crédito" && (
             <FormField label="Parcelas no crédito">
               <input className="input" type="number" min={1} max={36} value={costForm.creditInstallments} onChange={(event) => setCostForm({ ...costForm, creditInstallments: Number(event.target.value) || 1 })} />
@@ -3460,39 +3467,44 @@ function CostsView({ costForm, setCostForm, costs, setCosts, saveCost }: { costF
           </FormField>
           <FormField label="Descrição"><input className="input" value={costForm.notes} onChange={(event) => setCostForm({ ...costForm, notes: event.target.value })} /></FormField>
         </div>
-        <button onClick={saveCost} className="mt-4 rounded-md bg-avvi-blue px-5 py-2 font-bold text-white">Salvar custo</button>
-      </Panel>
+       </form>
+      </ClinicalDialog>}
       <Panel>
+       <div role="region" aria-label="Filtros de custos">
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3"><h3 className="text-lg font-bold">Filtrar custos</h3><button type="button" onClick={() => { setFilters(emptyCostFilters); applyMonthFilter(todayKey().slice(0,7)); }} className="rounded-lg border border-avvi-line px-3 py-2 text-xs font-bold text-avvi-blue">Limpar filtros</button></div>
         <div className="mb-4 grid gap-3 lg:grid-cols-[1fr_1fr_1fr_220px]">
           <FormField label="Início">
-            <input className="input" type="date" value={periodStart} onChange={(event) => setPeriodStart(event.target.value)} />
+            <input className="input" type="date" value={periodStart} onChange={(event) => { setPeriodStart(event.target.value); setPeriodMonth(""); }} />
           </FormField>
           <FormField label="Fim">
-            <input className="input" type="date" value={periodEnd} onChange={(event) => setPeriodEnd(event.target.value)} />
+            <input className="input" type="date" value={periodEnd} onChange={(event) => { setPeriodEnd(event.target.value); setPeriodMonth(""); }} />
           </FormField>
           <FormField label="Escolher mês">
             <input className="input" type="month" value={periodMonth} onChange={(event) => applyMonthFilter(event.target.value)} />
           </FormField>
           <div className="rounded-xl border border-red-100 bg-red-50 p-4">
             <p className="text-xs font-bold uppercase text-avvi-red">Custo total</p>
-            <p className="mt-1 text-2xl font-bold text-slate-950">{currency(filteredTotal)}</p>
-            <p className="mt-1 text-xs text-slate-500">{filteredCosts.length} custo(s) no período</p>
+            <p data-testid="costs-total" className="mt-1 text-2xl font-bold text-slate-950">{currency(filteredTotal)}</p>
+            <p data-testid="costs-count" className="mt-1 text-xs text-slate-500">{filteredCosts.length} custo(s) no filtro</p>
           </div>
         </div>
+        <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><FormField label="Buscar custo"><input className="input" placeholder="Produto, descrição, profissional…" value={filters.query} onChange={event=>setFilters({...filters,query:event.target.value})}/></FormField>{costFilterFields.map(field=><FormField key={field.key} label={field.label}><select aria-label={field.label} className="input" value={filters[field.key]} onChange={event=>setFilters({...filters,[field.key]:event.target.value})}><option value="">{field.all}</option>{costFilterOptions(costs,field.key).map(item=><option key={item.value} value={item.value}>{item.label||field.empty}</option>)}</select></FormField>)}</div>
+       </div>
+        {!filteredCosts.length && <p className="my-4 rounded-lg border border-dashed border-avvi-line p-5 text-center text-sm text-slate-500">Nenhum custo encontrado neste filtro.</p>}
         <DataTable
           headers={["Descrição", "Categoria", "Tipo", "Profissional", "Fornecedor", "Valor", "Vencimento", "Status", "Pagamento", "Parcelas", "Ações"]}
           rows={filteredCosts.map((cost) => [
             cost.notes || cost.name,
             cost.category,
-            cost.costType || "-",
-            cost.professionalName || "-",
+            costFilterValue(cost,"costType") || "-",
+            costFilterValue(cost,"professionalName") || "-",
             cost.supplier || "-",
             currency(cost.value),
             formatDate(cost.dueDate),
             cost.status,
             cost.paymentMethod,
             cost.paymentMethod === "Crédito" ? `${cost.creditInstallments}x de ${currency(cost.value / Math.max(1, cost.creditInstallments))}` : "-",
-            <ActionButtons key={cost.id} onEdit={() => setCostForm(cost)} onDelete={() => setCosts(costs.filter((item) => item.id !== cost.id))} />
+            <ActionButtons key={cost.id} onEdit={() => { setCostForm({...cost,costType:costFilterValue(cost,"costType"),professionalName:costFilterValue(cost,"professionalName")}); setCostDialogOpen(true); }} onDelete={() => setCosts(costs.filter((item) => item.id !== cost.id))} />
           ])}
         />
       </Panel>
