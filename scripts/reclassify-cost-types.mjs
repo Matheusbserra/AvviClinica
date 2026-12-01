@@ -7,7 +7,8 @@ const code=ts.transpileModule(fs.readFileSync(new URL('../lib/costRegistration.t
 export const {classifiedCostType,costTypeChanges,costRegistrationTypes}=await import('data:text/javascript;base64,'+Buffer.from(code).toString('base64'));
 
 export async function applyCostTypeChanges(plan,{read,write,backup}) {
- if(plan.some(({before,after})=>!costRegistrationTypes.includes(after.costType)||!isDeepStrictEqual({...after,costType:before.costType},before)))throw Error('O plano só pode alterar o tipo do custo.');
+ const withoutType=cost=>Object.fromEntries(Object.entries(cost).filter(([key])=>key!=='costType'));
+ if(plan.some(({before,after})=>!costRegistrationTypes.includes(after.costType)||!isDeepStrictEqual(withoutType(after),withoutType(before))))throw Error('O plano só pode alterar o tipo do custo.');
  const current=await read(),byId=new Map(current.map(cost=>[cost.id,cost]));
  if(plan.some(({before})=>!isDeepStrictEqual(byId.get(before.id),before)))throw Error('Os custos mudaram desde a revisão. Nenhuma alteração foi enviada.');
  if(!plan.length)return {changed:0};

@@ -17,8 +17,10 @@ const examples=[
  [cost('Empresa de lixo infectante','Empresa'),'Outros'],[cost('Lavieen','Aluguel'),'Outros'],[cost('INTERNET','Internet'),'Outros'],[cost('Seguro Profissional - RC','SeguranÃ§a'),'Outros'],[cost('Nome sem classificação','150,00'),'Outros']
 ];
 for(const [record,type]of examples){assert.equal(classifiedCostType(record),type,record.name);assert.ok(costRegistrationTypes.includes(type));}
-const records=examples.map(([record],index)=>({...record,id:'c-'+index})),before=structuredClone(records),plan=costTypeChanges(records);
-assert.deepEqual(records,before);for(const {before,after}of plan){assert.deepEqual({...after,costType:before.costType},before,'Only the type may change');}
+const records=examples.map(([record],index)=>({...record,id:'c-'+index}));
+const missingType=cost('Bolinho sem campo tipo');delete missingType.costType;records.push(missingType);
+const before=structuredClone(records),plan=costTypeChanges(records),withoutType=record=>Object.fromEntries(Object.entries(record).filter(([key])=>key!=='costType'));
+assert.deepEqual(records,before);for(const {before,after}of plan){assert.deepEqual(withoutType(after),withoutType(before),'Only the type may change, including absent historical fields');}
 assert.equal(costTypeChanges(records.map(record=>({...record,costType:classifiedCostType(record)}))).length,0,'Repeating the classification is idempotent');
 let current=structuredClone(records),backups=0,writes=0;
 const read=async()=>structuredClone(current),write=async rows=>{writes++;for(const row of rows){assert.equal(row.entity,'fixed_costs');current=current.map(record=>record.id===row.record_id?structuredClone(row.data):record);}},backup=async rows=>{backups++;assert.deepEqual(rows,records);};
