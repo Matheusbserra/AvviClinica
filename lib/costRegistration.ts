@@ -3,7 +3,7 @@ import type {FixedCost,Professional} from "./types";
 export const costRegistrationTypes = [
  "Alimentação", "Compra de produtos", "Imposto", "Marketing", "Manutenção",
  "Tráfego", "Taxa de maquininha", "Energia", "Contador", "Vale / adiantamento",
- "Pagamento profissional", "Compras do dia a dia", "Outros"
+ "Pagamento profissional", "Compras do dia a dia", "Brindes", "Outros"
 ] as const;
 
 export function costProfessionalNames(professionals:readonly Pick<Professional,"id"|"name">[]) {
@@ -30,6 +30,7 @@ export function classifiedCostType(cost:Pick<FixedCost,"id"|"name"|"notes"|"cost
  if(/\b(imposto|inss|fgts|receita federal|simples nacional)\b/.test(text)||/^(pagamento )?das\b/.test(name))return "Imposto";
  if(/\b(manutencao|conserto|reparo|reforma|pedreiro|pedreito|mao de obra)\b|limpeza.*ar condicionado/.test(text))return "Manutenção";
  if(/\b(marketing|markenting|mkt|social media|videomaker|filmagem|fotos?|fotografo|fotografia)\b/.test(text))return "Marketing";
+ if(/\b(mimo|mimos|brinde|brindes|presente|presentes)\b/.test(type+" "+name)||/compra bonificacao|ovo da pascoa/.test(name))return "Brindes";
  if(!/\b(curso|mentoria|aluguel|locacao)\b/.test(name)&&/\b(anestesico|dexametasona|tormiv|lidocaina|seringa|seringas|preenchedor|preenchedores)\b|agua termal/.test(name))return "Compra de produtos";
  if(/\b(aluguel|locacao|internet|recarga claro|lavieen|advogado|seguro|seguranca|curso|mentoria|decoracao|natal|mimo|mimos|bonificacao|pascoa|zapsign|zapsing|htmed)\b|lixo infectante/.test(name)||/locadora/.test(normalized(cost.supplier??"")))return "Outros";
  if(/\b(alimentacao|almoco|almco|lanche|lanches|bolo|bolinho|biscoito|biscoitinhos|barrinha|salgado|salgadinhos|suco|cafe|leite|pao|paes|brownie|browne)\b/.test(text))return "Alimentação";
