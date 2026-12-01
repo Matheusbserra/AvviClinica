@@ -12,6 +12,7 @@ const examples=[
  [cost('FGTS','Imposto'),'Imposto'],[cost('Receita Federal'),'Imposto'],[cost('DAS Simples Nacional'),'Imposto'],
  [cost('Maquina de Cartão','Taxas'),'Taxa de maquininha'],[cost('Taxa depósito','','',{id:'taxa-maquininha-test'}),'Taxa de maquininha'],
  [cost('Compra de Produto','Compra de Produto','Importado das despesas do sistema anterior. Categoria original: Despesas Variáveis.'),'Compra de produtos'],
+ [cost('Compra no Mateus','Limpeza'),'Compras do dia a dia'],[cost('PAPEL HIGIENICO + GUARDANAPO','Limpeza'),'Compras do dia a dia'],[cost('Seringas do dia a dia','Compra de Produto'),'Compra de produtos'],
  [cost('Empresa de lixo infectante','Empresa'),'Outros'],[cost('Lavieen','Aluguel'),'Outros'],[cost('INTERNET','Internet'),'Outros'],[cost('Seguro Profissional - RC','SeguranÃ§a'),'Outros'],[cost('Nome sem classificação','150,00'),'Outros']
 ];
 for(const [record,type]of examples){assert.equal(classifiedCostType(record),type,record.name);assert.ok(costRegistrationTypes.includes(type));}

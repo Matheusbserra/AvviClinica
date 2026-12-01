@@ -3,7 +3,7 @@ import type {FixedCost,Professional} from "./types";
 export const costRegistrationTypes = [
  "Alimentação", "Compra de produtos", "Imposto", "Marketing", "Manutenção",
  "Tráfego", "Taxa de maquininha", "Energia", "Contador", "Vale / adiantamento",
- "Pagamento profissional", "Outros"
+ "Pagamento profissional", "Compras do dia a dia", "Outros"
 ] as const;
 
 export function costProfessionalNames(professionals:readonly Pick<Professional,"id"|"name">[]) {
@@ -34,6 +34,7 @@ export function classifiedCostType(cost:Pick<FixedCost,"id"|"name"|"notes"|"cost
  if(/\b(aluguel|locacao|internet|recarga claro|lavieen|advogado|seguro|seguranca|curso|mentoria|decoracao|natal|mimo|mimos|bonificacao|pascoa|zapsign|zapsing|htmed)\b|lixo infectante/.test(name)||/locadora/.test(normalized(cost.supplier??"")))return "Outros";
  if(/\b(alimentacao|almoco|almco|lanche|lanches|bolo|bolinho|biscoito|biscoitinhos|barrinha|salgado|salgadinhos|suco|cafe|leite|pao|paes|brownie|browne)\b/.test(text))return "Alimentação";
  if(cost.professionalReceiptId||/pagamento profissional|pagamento (mika|mikaelly|ana|tamna|samia|beatriz|mariana|lucas|paola|neriane)\b/.test(text))return "Pagamento profissional";
+ if(/papel higienico|guardanapo|saco de lixo|material de limpeza|materiais de limpeza|compra na kalunga|kit lavabo|compra no mateus|^mateus$/.test(name)||type==="compras do dia a dia")return "Compras do dia a dia";
  if(/\b(preenchedor|preenchedores|seringa|seringas|agulha|agulhas|canula|canulas|descartaveis|insumos|bellarine|belarine|botox|rennova|sculptra|pdrn|algodao|farmacia|dexametasona|tormiv|manipulado|bcaa|cartucho|microagulhamento|lidocaina|anestesico|kalunga|papelaria)\b|compra de produtos?|gluteo max|mix hospitalar|papel higienico|guardanapo|saco de lixo/.test(text))return "Compra de produtos";
  const aliases:Record<string,typeof costRegistrationTypes[number]>={alimentacao:"Alimentação",almoco:"Alimentação",biscoito:"Alimentação","biscoito ou barrinha":"Alimentação","compra de produto":"Compra de produtos","compra de produtos":"Compra de produtos",seringa:"Compra de produtos",seringas:"Compra de produtos",preenchedores:"Compra de produtos",descartaveis:"Compra de produtos",imposto:"Imposto","imposto das simples nacional":"Imposto",marketing:"Marketing",manutencao:"Manutenção",trafego:"Tráfego","taxa maquininha":"Taxa de maquininha","taxa de maquininha":"Taxa de maquininha",energia:"Energia",luz:"Energia",contador:"Contador","vale adiantamento":"Vale / adiantamento","passagem vale":"Vale / adiantamento","passagem vale transporte":"Vale / adiantamento","pagamento profissional":"Pagamento profissional"};
  return aliases[type]??"Outros";
