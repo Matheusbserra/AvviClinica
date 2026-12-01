@@ -7,7 +7,7 @@ export const costRegistrationTypes = [
 ] as const;
 
 export function costProfessionalNames(professionals:readonly Pick<Professional,"id"|"name">[]) {
- const names=["Paola",...professionals.map(professional=>professional.id==="ana"?"Ana Vive":professional.name.trim()).filter(Boolean)];
+ const names=["Paola",...professionals.map(professional=>professional.id==="ana"?"Ana Viviam":professional.name.trim()).filter(Boolean)];
  const unique=new Map<string,string>();for(const name of names)if(!unique.has(normalizedProfessional(name)))unique.set(normalizedProfessional(name),name);
  return [...unique.values()].sort((a,b)=>a.localeCompare(b,"pt-BR"));
 }
@@ -17,10 +17,10 @@ export function canonicalCostProfessional(value:string,professionals:readonly Pi
  const key=normalizedProfessional(value),names=costProfessionalNames(professionals);
  const exact=names.find(name=>normalizedProfessional(name)===key);
  if(exact)return exact;
- if(/^ana(?: (vive|vivian|viviam))?$/.test(key))return "Ana Vive";
+ if(/^ana(?: (vive|vivian|viviam))?$/.test(key))return "Ana Viviam";
  if(/^(neiriane|neirien|neirianne|neriane|nerianne|nerien|neriani)(?: (paola|paula))?$/.test(key)||key==="paola")return "Paola";
  const original=professionals.find(pro=>normalizedProfessional(pro.name)===key);
- if(original)return original.id==="ana"?"Ana Vive":original.name.trim();
+ if(original)return original.id==="ana"?"Ana Viviam":original.name.trim();
  const aliases:Record<string,string>={bia:"beatriz",mika:"mikaelly",mikaelle:"mikaelly",micaelly:"mikaelly"};
  const short=aliases[key]??key;
  const matches=names.filter(name=>normalizedProfessional(name).split(" ")[0]===short);
