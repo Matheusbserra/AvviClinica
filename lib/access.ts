@@ -47,7 +47,7 @@ const readTabs: Record<string, string[]> = {
   anamneses: ["Anamnese"],
   ultraformer_tips: ["Ultraformer MPT", "Agenda"],
   patients: ["Pós-procedimento", "Receitas", "Anamnese", "Dashboard", "Metas", "Ultraformer MPT", "Agenda", "Estoque", "Follow Up", "Relatórios", "Lançamento de Procedimentos", "Cadastro de Pacientes", "Recibos de Pagamento", "Relatório Profissional", "Nota Fiscal"],
-  professionals: ["Pós-procedimento", "Receitas", "Estratégias", "Anamnese", "Ultraformer MPT", "Agenda", "Estoque", "Follow Up", "Relatórios", "Lançamento de Procedimentos", "Pagamento Profissional", "Relatório Profissional", "Cadastro de Profissionais", "Cadastro de Pacientes", "Dashboard", "Metas", "Recibos de Pagamento", "Nota Fiscal"],
+  professionals: ["Custos", "Pós-procedimento", "Receitas", "Estratégias", "Anamnese", "Ultraformer MPT", "Agenda", "Estoque", "Follow Up", "Relatórios", "Lançamento de Procedimentos", "Pagamento Profissional", "Relatório Profissional", "Cadastro de Profissionais", "Cadastro de Pacientes", "Dashboard", "Metas", "Recibos de Pagamento", "Nota Fiscal"],
   procedures: ["Simulação", "Agenda", "Estoque", "Relatórios", "Relatório Profissional", "Lançamento de Procedimentos", "Cadastro de Procedimentos"],
   services: ["Pós-procedimento", "Simulação", "Receitas", "Dashboard", "Metas", "Agenda", "Follow Up", "Relatórios", "Cadastro de Serviços", "Relatório Profissional", "Nota Fiscal", "Recibos de Pagamento"],
   inventory: ["Agenda", "Estoque"], gifts: ["Agenda", "Estoque"], appointments: ["Pós-procedimento", "Receitas", "Dashboard", "Metas", "Agenda", "Estoque", "Follow Up", "Relatórios", "Cadastro de Pacientes", "Relatório Profissional", "Nota Fiscal"],

@@ -21,7 +21,7 @@ export function patientCreditFeeCost(deposit: PatientCreditDeposit, patient: Pic
   return {
     id: `taxa-maquininha-${patient.id}-${deposit.id}`,
     name: `Taxa maquininha - ${patient.name.trim() || "cliente"}`,
-    category: "Custos variáveis", costType: "Taxa maquininha", professionalName: "",
+    category: "Custos variáveis", costType: "Taxa de maquininha", professionalName: "",
     supplier: "Maquininha", value, dueDate: deposit.date, status: "Pago", paymentMethod: "Pix",
     replicateMonths: 0, creditInstallments: 1, notes: `Taxa da recarga de crédito futuro ${deposit.id}`,
   };

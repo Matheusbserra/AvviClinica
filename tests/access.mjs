@@ -10,6 +10,9 @@ const existingProductUser={login:'catalog-qa',role:'standard',tabs:['Cadastro de
 assert.equal(canAccessTab(existingProductUser,'Cadastro de Procedimentos'),true);
 assert.equal(canReadEntity(existingProductUser,'procedures'),true);
 assert.equal(canWriteEntity(existingProductUser,'procedures'),true);
+const costUser={login:'cost-options-qa',role:'standard',tabs:['Custos']};
+assert.equal(canReadEntity(costUser,'professionals'),true,'Cost-only users need the registered professional list');
+assert.equal(canWriteEntity(costUser,'professionals'),false,'Selecting a cost professional does not grant profile editing');
 assert.equal(standardTabs.length,8);for(const tab of standardTabs)assert.equal(canAccessTab("standard",tab),true);
 for(const tab of ["Metas","Dashboard","Receitas","Pagamento Profissional","Relatório Profissional","Lançamento de Procedimentos","Recibos de Pagamento"]){assert.equal(canAccessTab("standard",tab),false);assert.equal(canAccessTab("admin",tab),true);}
 for(const entity of ["revenues","monthly_goals","receipts","professional_receipts"])assert.equal(canReadEntity("standard",entity),false);

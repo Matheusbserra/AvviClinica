@@ -90,7 +90,7 @@ try {
   await creditDialog.getByRole('button', {name: 'Adicionar crédito', exact: true}).click();
   await dialog.getByRole('button', {name: 'Salvar paciente', exact: true}).click();
   assert.match(await row('Paciente nova QA').innerText(), /55,00/);
-  await page.waitForFunction(key => JSON.parse(localStorage.getItem(key)).data.fixed_costs.some(cost => cost.costType === 'Taxa maquininha' && cost.value === 2.55), key);
+  await page.waitForFunction(key => JSON.parse(localStorage.getItem(key)).data.fixed_costs.some(cost => cost.costType === 'Taxa de maquininha' && cost.value === 2.55), key);
   await navigationButton(page, 'Relatório Profissional').click();
   const professionalReport = page.getByRole('region', {name: 'Relatório de Profissional QA', exact: true});
   for (const month of ['2026-08', '2026-11']) {

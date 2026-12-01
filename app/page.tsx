@@ -74,6 +74,7 @@ import { packageSessionError, isPackageSessionTreatment } from "@/lib/packageSes
 import { SearchSelect } from "@/app/components/SearchSelect";
 import { matchesSearch } from "@/lib/search";
 import { costFilterFields, costFilterOptions, costFilterValue, emptyCostFilters, filterCosts } from "@/lib/costFilters";
+import { classifiedCostType, costProfessionalNames, costRegistrationTypes } from "@/lib/costRegistration";
 import { birthdayInPeriod } from "@/lib/patientBirthdays";
 import { History } from "lucide-react";
 import { UltraformerView } from "@/app/components/UltraformerView";
@@ -335,7 +336,7 @@ function makeMachineFeeCost(entry: FinancialEntry, patientName: string): FixedCo
     sourceFinancialEntryId: entry.id,
     name: `Taxa maquininha - ${patientName || "cliente"}`,
     category: "Custos variáveis",
-    costType: "Taxa maquininha",
+    costType: "Taxa de maquininha",
     professionalName: "",
     supplier: "Maquininha",
     value: fee,
@@ -1602,7 +1603,7 @@ export default function Home() {
     setCosts((current) => [{
       id: id("cost"),
       name: `Pagamento profissional - ${receipt.professionalName}`,
-      costType: "Pagamento Profissional",
+      costType: "Pagamento profissional",
       professionalName: receipt.professionalName,
       category: "Custos variáveis",
       value: total,
@@ -1993,7 +1994,7 @@ export default function Home() {
           )}
 
           {activeTab === "Custos" && (
-            <CostsView costForm={costForm} setCostForm={setCostForm} costs={accountingCosts} setCosts={setCosts} saveCost={saveCost} />
+            <CostsView professionals={professionals} costForm={costForm} setCostForm={setCostForm} costs={accountingCosts} setCosts={setCosts} saveCost={saveCost} />
           )}
 
           {canAccessTab(currentUser, "Dashboard") && activeTab === "Dashboard" && (
@@ -3414,7 +3415,7 @@ function GoalsView({ selectedMonth, setSelectedMonth, professionals, entries, re
   );
 }
 
-function CostsView({ costForm, setCostForm, costs, setCosts, saveCost }: { costForm: ReturnType<typeof makeCostForm>; setCostForm: (form: ReturnType<typeof makeCostForm>) => void; costs: FixedCost[]; setCosts: (items: FixedCost[]) => void; saveCost: () => void }) {
+function CostsView({ costForm, setCostForm, costs, setCosts, saveCost, professionals }: { professionals: Professional[]; costForm: ReturnType<typeof makeCostForm>; setCostForm: (form: ReturnType<typeof makeCostForm>) => void; costs: FixedCost[]; setCosts: (items: FixedCost[]) => void; saveCost: () => void }) {
   const installmentValue = costForm.creditInstallments > 0 ? Number(costForm.value) / Number(costForm.creditInstallments) : Number(costForm.value);
   const [periodStart, setPeriodStart] = useState(`${todayKey().slice(0, 7)}-01`);
   const [periodEnd, setPeriodEnd] = useState(format(endOfMonth(parseISO(`${todayKey().slice(0, 7)}-01`)), "yyyy-MM-dd"));
@@ -3423,6 +3424,8 @@ function CostsView({ costForm, setCostForm, costs, setCosts, saveCost }: { costF
   const [filters, setFilters] = useState(emptyCostFilters);
   const filteredCosts = filterCosts(costs, filters, periodStart, periodEnd);
   const filteredTotal = filteredCosts.reduce((sum, cost) => sum + Number(cost.value), 0);
+  const professionalNames = costProfessionalNames(professionals);
+  const previousProfessional = costForm.professionalName && !professionalNames.includes(costForm.professionalName);
 
   function applyMonthFilter(month: string) {
     setPeriodMonth(month);
@@ -3444,8 +3447,8 @@ function CostsView({ costForm, setCostForm, costs, setCosts, saveCost }: { costF
               <option value="Custos variáveis">Custos variáveis</option>
             </select>
           </FormField>
-          <FormField label="Tipo"><input aria-label="Tipo" className="input" list="registered-cost-types" value={costForm.costType ?? ""} onChange={(event) => setCostForm({ ...costForm, costType: event.target.value })} /><datalist id="registered-cost-types">{costFilterOptions(costs,"costType").filter(item=>item.label).map(item=><option key={item.value} value={item.label}/>)}</datalist></FormField>
-          <FormField label="Profissional"><input className="input" value={costForm.professionalName ?? ""} onChange={(event) => setCostForm({ ...costForm, professionalName: event.target.value })} /></FormField>
+          <FormField label="Tipo"><select aria-label="Tipo" className="input" value={costForm.costType ?? ""} onChange={(event) => setCostForm({ ...costForm, costType: event.target.value })}><option value="">Selecione o tipo</option>{costRegistrationTypes.map(type=><option key={type} value={type}>{type}</option>)}</select></FormField>
+          <FormField label="Profissional"><select aria-label="Profissional" className="input" value={costForm.professionalName ?? ""} onChange={(event) => setCostForm({ ...costForm, professionalName: event.target.value })}><option value="">Sem profissional</option>{previousProfessional && <option value={costForm.professionalName} disabled>{costForm.professionalName} (cadastro anterior)</option>}{professionalNames.map(name=><option key={name} value={name}>{name}</option>)}</select></FormField>
           <FormField label="Fornecedor"><input className="input" value={costForm.supplier ?? ""} onChange={(event) => setCostForm({ ...costForm, supplier: event.target.value })} /></FormField>
           <FormField label="Valor"><MoneyInput value={Number(costForm.value)} onChange={(value) => setCostForm({ ...costForm, value })} /></FormField>
           <FormField label="Vencimento"><input className="input" type="date" required value={costForm.dueDate} onChange={(event) => setCostForm({ ...costForm, dueDate: event.target.value })} /></FormField>
@@ -3504,7 +3507,7 @@ function CostsView({ costForm, setCostForm, costs, setCosts, saveCost }: { costF
             cost.status,
             cost.paymentMethod,
             cost.paymentMethod === "Crédito" ? `${cost.creditInstallments}x de ${currency(cost.value / Math.max(1, cost.creditInstallments))}` : "-",
-            <ActionButtons key={cost.id} onEdit={() => { setCostForm({...cost,costType:costFilterValue(cost,"costType"),professionalName:costFilterValue(cost,"professionalName")}); setCostDialogOpen(true); }} onDelete={() => setCosts(costs.filter((item) => item.id !== cost.id))} />
+            <ActionButtons key={cost.id} onEdit={() => { setCostForm({...cost,costType:costRegistrationTypes.some(type=>type===cost.costType)?cost.costType:classifiedCostType(cost),professionalName:costFilterValue(cost,"professionalName")}); setCostDialogOpen(true); }} onDelete={() => setCosts(costs.filter((item) => item.id !== cost.id))} />
           ])}
         />
       </Panel>
