@@ -40,10 +40,10 @@ try {
  for(const field of ['Nome do custo','Categoria','Tipo','Profissional','Fornecedor','Valor','Vencimento','Status','Forma de pagamento','Replicar para próximos meses','Descrição'])await dialog().getByLabel(field,{exact:field!=='Valor'}).waitFor();
  assert.equal(await dialog().getByLabel('Tipo',{exact:true}).evaluate(el=>el.tagName),'SELECT');
  assert.equal(await dialog().getByLabel('Profissional',{exact:true}).evaluate(el=>el.tagName),'SELECT');
- assert.deepEqual(await dialog().getByLabel('Tipo',{exact:true}).locator('option').evaluateAll(items=>items.filter(item=>item.value&&!item.disabled).map(item=>item.textContent)),['Alimentação','Compra de produtos','Imposto','Marketing','Manutenção','Tráfego','Taxa de maquininha','Energia','Contador','Vale / adiantamento','Pagamento profissional','Compras do dia a dia','Brindes','Outros']);
+ assert.deepEqual(await dialog().getByLabel('Tipo',{exact:true}).locator('option').evaluateAll(items=>items.filter(item=>item.value&&!item.disabled).map(item=>item.textContent)),['Alimentação','Compra de produtos','Imposto','Marketing','Manutenção','Tráfego','Taxa de maquininha','Energia','Contador','Vale / adiantamento','Pagamento profissional','Compras do dia a dia','Brindes','Aluguel','Outros']);
  assert.deepEqual(await dialog().getByLabel('Profissional',{exact:true}).locator('option').evaluateAll(items=>items.filter(item=>item.value&&!item.disabled).map(item=>item.textContent)),['Ana Vive','Beatriz QA','Paola','Tamna QA']);
  assert.equal(await dialog().locator('input[list],input[aria-label="Tipo"],input[aria-label="Profissional"]').count(),0);
- for(const type of ['Alimentação','Compra de produtos','Imposto','Marketing','Manutenção','Tráfego','Taxa de maquininha','Energia','Contador','Vale / adiantamento','Pagamento profissional','Compras do dia a dia','Brindes','Outros'])await dialog().getByLabel('Tipo',{exact:true}).selectOption(type);
+ for(const type of ['Alimentação','Compra de produtos','Imposto','Marketing','Manutenção','Tráfego','Taxa de maquininha','Energia','Contador','Vale / adiantamento','Pagamento profissional','Compras do dia a dia','Brindes','Aluguel','Outros'])await dialog().getByLabel('Tipo',{exact:true}).selectOption(type);
  assert.equal(await dialog().getByLabel('Tipo',{exact:true}).locator('option').last().innerText(),'Outros');
  await dialog().getByLabel('Nome do custo',{exact:true}).fill('Descartar QA');await page.keyboard.press('Escape');await dialog().waitFor({state:'hidden'});await summary(6,'1.240,00');
  await view().getByRole('button',{name:'Cadastro de custo',exact:true}).click();assert.equal(await dialog().getByLabel('Nome do custo',{exact:true}).inputValue(),'');
@@ -56,10 +56,10 @@ try {
  const data=await page.evaluate(key=>JSON.parse(localStorage.getItem(key)).data,key);assert.equal(data.fixed_costs.length,10);const saved=data.fixed_costs.filter(cost=>cost.costType==='Marketing');assert.equal(saved.length,2);assert.ok(saved.every(cost=>cost.creditInstallments===3&&cost.professionalName==='Ana Vive'&&cost.supplier==='Empresa QA'));assert.equal(saved.find(cost=>cost.dueDate==='2026-11-29').value,420);assert.equal(saved.find(cost=>cost.dueDate==='2026-12-29').value,360);
  await clear();await view().getByRole('row').filter({hasText:'Custo sem tipo QA'}).getByRole('button',{name:'Excluir',exact:true}).click();await summary(6,'1.620,00');
  await view().getByRole('row').filter({hasText:'Aluguel QA'}).getByRole('button',{name:'Editar',exact:true}).click();
- assert.equal(await dialog().getByLabel('Tipo',{exact:true}).inputValue(),'Outros');
- assert.equal(await dialog().getByLabel('Tipo',{exact:true}).locator('option[value="Aluguel"]').count(),0,'Old types are classified into the allowed options');
+ assert.equal(await dialog().getByLabel('Tipo',{exact:true}).inputValue(),'Aluguel');
+ assert.equal(await dialog().getByLabel('Tipo',{exact:true}).locator('option[value="Aluguel"]').count(),1,'Aluguel is one of the allowed options');
  await dialog().getByRole('button',{name:'Salvar custo',exact:true}).click();await dialog().waitFor({state:'hidden'});await summary(6,'1.620,00');
- assert.equal((await page.evaluate(key=>JSON.parse(localStorage.getItem(key)).data.fixed_costs,key)).find(cost=>cost.id==='rent').costType,'Outros');
+ assert.equal((await page.evaluate(key=>JSON.parse(localStorage.getItem(key)).data.fixed_costs,key)).find(cost=>cost.id==='rent').costType,'Aluguel');
  await page.getByRole('button',{name:'Ativar modo escuro',exact:true}).click();await page.screenshot({path:'.avvi-local/cost-filters-dark.png'});
  await page.setViewportSize({width:390,height:844});await page.waitForFunction(()=>document.documentElement.scrollWidth<=innerWidth+1);await page.screenshot({path:'.avvi-local/cost-filters-mobile.png'});
  await view().getByRole('button',{name:'Cadastro de custo',exact:true}).click();await dialog().waitFor();assert.equal(await dialog().evaluate(el=>el.scrollWidth<=el.clientWidth+1),true);await page.screenshot({path:'.avvi-local/cost-registration-mobile.png'});await dialog().getByRole('button',{name:'Cancelar',exact:true}).click();await summary(6,'1.620,00');

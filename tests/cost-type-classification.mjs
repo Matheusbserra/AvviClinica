@@ -14,7 +14,8 @@ const examples=[
  [cost('Compra de Produto','Compra de Produto','Importado das despesas do sistema anterior. Categoria original: Despesas Variáveis.'),'Compra de produtos'],
  [cost('Compra no Mateus','Limpeza'),'Compras do dia a dia'],[cost('PAPEL HIGIENICO + GUARDANAPO','Limpeza'),'Compras do dia a dia'],[cost('Seringas do dia a dia','Compra de Produto'),'Compra de produtos'],
  [cost('Mimo Samia','Mimo'),'Brindes'],[cost('Gloss Labial','Mimos clinica'),'Brindes'],[cost('Ovo da páscoa colaboradoras','BonificaÃ§Ã£o'),'Brindes'],[cost('Decoração Natal','Decoração'),'Outros'],
- [cost('Empresa de lixo infectante','Empresa'),'Outros'],[cost('Lavieen','Aluguel'),'Outros'],[cost('INTERNET','Internet'),'Outros'],[cost('Seguro Profissional - RC','SeguranÃ§a'),'Outros'],[cost('Nome sem classificação','150,00'),'Outros']
+ [cost('ALUGUEL SALA','Outros'),'Aluguel'],[cost('Locação Ultraformer','Outros'),'Aluguel'],[cost('Ultraformer 21/02','Outros','',{supplier:'Empresa locadora QA'}),'Aluguel'],[cost('Manutenção Ultraformer','Manutenção','',{supplier:'Locadora QA'}),'Manutenção'],
+ [cost('Empresa de lixo infectante','Empresa'),'Outros'],[cost('Lavieen','Aluguel'),'Aluguel'],[cost('INTERNET','Internet'),'Outros'],[cost('Seguro Profissional - RC','SeguranÃ§a'),'Outros'],[cost('Nome sem classificação','150,00'),'Outros']
 ];
 for(const [record,type]of examples){assert.equal(classifiedCostType(record),type,record.name);assert.ok(costRegistrationTypes.includes(type));}
 const records=examples.map(([record],index)=>({...record,id:'c-'+index}));
