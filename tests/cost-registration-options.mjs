@@ -5,6 +5,6 @@ const source=ts.transpileModule(fs.readFileSync('lib/costRegistration.ts','utf8'
 const {costProfessionalNames,costRegistrationTypes}=await import('data:text/javascript;base64,'+Buffer.from(source).toString('base64'));
 assert.deepEqual(costRegistrationTypes,['Alimentação','Compra de produtos','Imposto','Marketing','Manutenção','Tráfego','Taxa de maquininha','Energia','Contador','Vale / adiantamento','Pagamento profissional','Compras do dia a dia','Brindes','Outros']);
 const professionals=[{id:'bia',name:' Beatriz QA ',active:true},{id:'ana',name:'Ana',active:true},{id:'tamna',name:'Tamna QA',active:false},{id:'bia-copy',name:'Beatriz QA',active:true},{id:'empty',name:'',active:true}],before=structuredClone(professionals);
-assert.deepEqual(costProfessionalNames(professionals),['Ana Vivian','Beatriz QA','Neriane Paola','Tamna QA'],'Use the full registered roster, including professionals without previous costs');
-assert.deepEqual(professionals,before);assert.deepEqual(costProfessionalNames([]),['Neriane Paola']);
+assert.deepEqual(costProfessionalNames(professionals),['Ana Vive','Beatriz QA','Paola','Tamna QA'],'Use the full registered roster, including professionals without previous costs');
+assert.deepEqual(professionals,before);assert.deepEqual(costProfessionalNames([]),['Paola']);
 console.log('PASS: exactly the fourteen requested cost types; sorted, deduplicated full professional roster without modifying registered profiles. Fictional data only.');

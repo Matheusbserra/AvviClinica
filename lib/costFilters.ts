@@ -22,7 +22,7 @@ export function costFilterValue(cost:FixedCost,field:CostFilterField) {
 }
 // JSON values keep the all-items option distinct from costs without a value.
 export function costFilterOptions(costs:readonly FixedCost[],field:CostFilterField) {
- return [...new Set(costs.map(cost=>costFilterValue(cost,field)))].sort((a,b)=>a.localeCompare(b,"pt-BR")).map(label=>({value:JSON.stringify(label),label}));
+ return [...new Set(costs.map(cost=>costFilterValue(cost,field)))].sort((a,b)=>field==="costType"&&a!==b&&(a==="Outros"||b==="Outros")?(a==="Outros"?1:-1):a.localeCompare(b,"pt-BR")).map(label=>({value:JSON.stringify(label),label}));
 }
 export function filterCosts(costs:readonly FixedCost[],filters:CostFilters,start:string,end:string) {
  return costs.filter(cost=>Boolean(cost.dueDate)&&(!start||cost.dueDate>=start)&&(!end||cost.dueDate<=end)&&

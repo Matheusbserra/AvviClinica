@@ -74,7 +74,7 @@ import { packageSessionError, isPackageSessionTreatment } from "@/lib/packageSes
 import { SearchSelect } from "@/app/components/SearchSelect";
 import { matchesSearch } from "@/lib/search";
 import { costFilterFields, costFilterOptions, costFilterValue, emptyCostFilters, filterCosts } from "@/lib/costFilters";
-import { classifiedCostType, costProfessionalNames, costRegistrationTypes } from "@/lib/costRegistration";
+import { classifiedCostType, costProfessionalNames, costProfessionalValue, costRegistrationTypes } from "@/lib/costRegistration";
 import { birthdayInPeriod } from "@/lib/patientBirthdays";
 import { History } from "lucide-react";
 import { UltraformerView } from "@/app/components/UltraformerView";
@@ -1604,7 +1604,7 @@ export default function Home() {
       id: id("cost"),
       name: `Pagamento profissional - ${receipt.professionalName}`,
       costType: "Pagamento profissional",
-      professionalName: receipt.professionalName,
+      professionalName: costProfessionalValue({professionalName:receipt.professionalName,name:""},professionals),
       category: "Custos variáveis",
       value: total,
       dueDate: issuedAt,
@@ -3422,7 +3422,8 @@ function CostsView({ costForm, setCostForm, costs, setCosts, saveCost, professio
   const [periodMonth, setPeriodMonth] = useState(todayKey().slice(0, 7));
   const [costDialogOpen, setCostDialogOpen] = useState(false);
   const [filters, setFilters] = useState(emptyCostFilters);
-  const filteredCosts = filterCosts(costs, filters, periodStart, periodEnd);
+  const normalizedCosts = useMemo(() => costs.map(cost => ({...cost,professionalName:costProfessionalValue(cost,professionals)})), [costs,professionals]);
+  const filteredCosts = filterCosts(normalizedCosts, filters, periodStart, periodEnd);
   const filteredTotal = filteredCosts.reduce((sum, cost) => sum + Number(cost.value), 0);
   const professionalNames = costProfessionalNames(professionals);
   const previousProfessional = costForm.professionalName && !professionalNames.includes(costForm.professionalName);
@@ -3491,7 +3492,7 @@ function CostsView({ costForm, setCostForm, costs, setCosts, saveCost, professio
             <p data-testid="costs-count" className="mt-1 text-xs text-slate-500">{filteredCosts.length} custo(s) no filtro</p>
           </div>
         </div>
-        <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><FormField label="Buscar custo"><input className="input" placeholder="Produto, descrição, profissional…" value={filters.query} onChange={event=>setFilters({...filters,query:event.target.value})}/></FormField>{costFilterFields.map(field=><FormField key={field.key} label={field.label}><select aria-label={field.label} className="input" value={filters[field.key]} onChange={event=>setFilters({...filters,[field.key]:event.target.value})}><option value="">{field.all}</option>{costFilterOptions(costs,field.key).map(item=><option key={item.value} value={item.value}>{item.label||field.empty}</option>)}</select></FormField>)}</div>
+        <div className="mb-4 grid gap-3 sm:grid-cols-2 xl:grid-cols-4"><FormField label="Buscar custo"><input className="input" placeholder="Produto, descrição, profissional…" value={filters.query} onChange={event=>setFilters({...filters,query:event.target.value})}/></FormField>{costFilterFields.map(field=><FormField key={field.key} label={field.label}><select aria-label={field.label} className="input" value={filters[field.key]} onChange={event=>setFilters({...filters,[field.key]:event.target.value})}><option value="">{field.all}</option>{(field.key==="professionalName"?[{value:JSON.stringify(""),label:""},...professionalNames.map(name=>({value:JSON.stringify(name),label:name}))]:costFilterOptions(normalizedCosts,field.key)).map(item=><option key={item.value} value={item.value}>{item.label||field.empty}</option>)}</select></FormField>)}</div>
        </div>
         {!filteredCosts.length && <p className="my-4 rounded-lg border border-dashed border-avvi-line p-5 text-center text-sm text-slate-500">Nenhum custo encontrado neste filtro.</p>}
         <DataTable
@@ -3507,7 +3508,7 @@ function CostsView({ costForm, setCostForm, costs, setCosts, saveCost, professio
             cost.status,
             cost.paymentMethod,
             cost.paymentMethod === "Crédito" ? `${cost.creditInstallments}x de ${currency(cost.value / Math.max(1, cost.creditInstallments))}` : "-",
-            <ActionButtons key={cost.id} onEdit={() => { setCostForm({...cost,costType:costRegistrationTypes.some(type=>type===cost.costType)?cost.costType:classifiedCostType(cost),professionalName:costFilterValue(cost,"professionalName")}); setCostDialogOpen(true); }} onDelete={() => setCosts(costs.filter((item) => item.id !== cost.id))} />
+            <ActionButtons key={cost.id} onEdit={() => { setCostForm({...cost,costType:costRegistrationTypes.some(type=>type===cost.costType)?cost.costType:classifiedCostType(cost),professionalName:costProfessionalValue(cost,professionals)}); setCostDialogOpen(true); }} onDelete={() => setCosts(costs.filter((item) => item.id !== cost.id))} />
           ])}
         />
       </Panel>

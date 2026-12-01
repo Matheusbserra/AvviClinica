@@ -27,4 +27,5 @@ assert.equal(costFilterOptions([legacy],'costType')[0].label,'Pagamento Profissi
 assert.equal(legacy.costType,undefined);
 assert.equal(filterCosts([make('unrelated',{name:legacy.name,costType:undefined})],legacyFilter,'','').length,0,'A name alone does not misclassify unrelated costs as generated payouts');
 assert.equal(apply({status:JSON.stringify('Pago')}).reduce((sum,cost)=>sum+cost.value,0),325);
+assert.equal(costFilterOptions([make('others',{costType:'Outros'}),make('tax',{costType:'Taxa de maquininha'}),make('staff',{costType:'Pagamento profissional'}),make('food',{costType:'Alimentação'})],'costType').at(-1).label,'Outros','Outros is always last in the type filter');
 console.log('PASS: registered/custom/missing types, category/professional/supplier/status/payment combinations, accent-insensitive product search, inclusive/open/custom date ranges, options across all months and untouched source records. Fictional costs only.');

@@ -7,7 +7,32 @@ export const costRegistrationTypes = [
 ] as const;
 
 export function costProfessionalNames(professionals:readonly Pick<Professional,"id"|"name">[]) {
- return [...new Set(["Neriane Paola",...professionals.map(professional=>professional.id==="ana"?"Ana Vivian":professional.name.trim()).filter(Boolean)])].sort((a,b)=>a.localeCompare(b,"pt-BR"));
+ const names=["Paola",...professionals.map(professional=>professional.id==="ana"?"Ana Vive":professional.name.trim()).filter(Boolean)];
+ const unique=new Map<string,string>();for(const name of names)if(!unique.has(normalizedProfessional(name)))unique.set(normalizedProfessional(name),name);
+ return [...unique.values()].sort((a,b)=>a.localeCompare(b,"pt-BR"));
+}
+
+function normalizedProfessional(value:string) { return normalized(value).replace(/^(dra?|doutora?)\s+/,""); }
+export function canonicalCostProfessional(value:string,professionals:readonly Pick<Professional,"id"|"name">[]) {
+ const key=normalizedProfessional(value),names=costProfessionalNames(professionals);
+ const exact=names.find(name=>normalizedProfessional(name)===key);
+ if(exact)return exact;
+ if(/^ana(?: (vive|vivian|viviam))?$/.test(key))return "Ana Vive";
+ if(/^(neiriane|neirien|neirianne|neriane|nerianne|nerien|neriani)(?: (paola|paula))?$/.test(key)||key==="paola")return "Paola";
+ const original=professionals.find(pro=>normalizedProfessional(pro.name)===key);
+ if(original)return original.id==="ana"?"Ana Vive":original.name.trim();
+ const aliases:Record<string,string>={bia:"beatriz",mika:"mikaelly",mikaelle:"mikaelly",micaelly:"mikaelly"};
+ const short=aliases[key]??key;
+ const matches=names.filter(name=>normalizedProfessional(name).split(" ")[0]===short);
+ return matches.length===1?matches[0]:value.trim();
+}
+export function costProfessionalValue(cost:Pick<FixedCost,"professionalName"|"professionalReceiptId"|"name">,professionals:readonly Pick<Professional,"id"|"name">[]) {
+ const name=cost.professionalName?.trim()||(cost.professionalReceiptId?cost.name.match(/^Pagamento profissional\s*-\s*(.+)$/i)?.[1]??"":"");
+ return canonicalCostProfessional(name,professionals);
+}
+export function costProfessionalChanges(costs:readonly FixedCost[],professionals:readonly Pick<Professional,"id"|"name">[]) {
+ const names=costProfessionalNames(professionals);
+ return costs.flatMap(before=>{const professionalName=costProfessionalValue(before,professionals);return !names.includes(professionalName)||professionalName===(before.professionalName??"")?[]:[{before,after:{...before,professionalName}}];});
 }
 
 function normalized(value:string) {
