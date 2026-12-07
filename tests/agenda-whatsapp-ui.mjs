@@ -25,6 +25,7 @@ try {
  for(let i=0;i<8;i++){
   await page.getByTestId('appointment-state-'+i).click();await icon().waitFor();assert.equal(await icon().isEnabled(),true);
   assert.equal(await icon().innerText(),'','WhatsApp is icon-only');
+  assert.equal(await icon().locator('img').getAttribute('src'),'/whatsapp.svg');assert.equal(await icon().locator('svg').count(),0,'Use one clean brand glyph without overlapping icons');await icon().locator('img').evaluate(img=>img.decode());
   assert.equal(await icon().evaluate(el=>el.parentElement.querySelector('p').textContent),String(8+i).padStart(2,'0')+':00 – '+String(8+i).padStart(2,'0')+':30','Icon sits beside the appointment time');
   const time=await icon().locator('..').locator('p').boundingBox(),button=await icon().boundingBox();assert.ok(button.x>time.x+time.width-1);
   assert.equal((await menu().innerText()).includes('(98)'),false,'No phone is printed in the menu');
