@@ -6,7 +6,8 @@ import { createPortal } from "react-dom";
 import { addDays, format, parseISO } from "date-fns";
 import { MonthCalendar } from "./MonthCalendar";
 import { ptBR } from "date-fns/locale";
-import { CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, Plus, X, Eye, CircleDollarSign, Ban, Phone, User, Syringe, Info } from "lucide-react";
+import { CalendarDays, CheckCircle2, ChevronLeft, ChevronRight, Plus, X, Eye, CircleDollarSign, Ban, Phone, User, Syringe, Info, MessageCircle } from "lucide-react";
+import { postProcedureWhatsApp, validPostProcedurePhone } from "@/lib/postProcedure";
 import { agendaHours, agendaSlots, slotTime, bookingDuration, isAbsence, overlappingAppointments, rectangleSlots, shiftClosed, slotAvailable, resizedAgendaEnd, appointmentAvailabilityError } from "@/lib/agendaAvailability";
 import type { AgendaSlot } from "@/lib/agendaAvailability";
 import { positionedAgendaGroups } from "@/lib/agendaGroups";
@@ -77,7 +78,7 @@ export function AgendaView(props: Props) {
   const triggerRef = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
     if (!menu && !slotMenu) return;
-    menuRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
+    menuRef.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
     function dismiss(event: PointerEvent) {
       if (!menuRef.current?.contains(event.target as Node)) { setMenu(null); setSlotMenu(null); setSelectedSlots([]); }
     }
@@ -114,7 +115,7 @@ export function AgendaView(props: Props) {
   function menuAction(action: () => void) { triggerRef.current?.focus({ preventScroll: true }); setMenu(null); setSlotMenu(null); setSelectedSlots([]); setChoosingProfessional(false); setSlotList(null); action(); }
   function navigateMenu(event: React.KeyboardEvent<HTMLDivElement>) {
     if ((event.target as HTMLElement).closest("select")) return;
-    const buttons = [...(menuRef.current?.querySelectorAll<HTMLButtonElement>("button") ?? [])];
+    const buttons = [...(menuRef.current?.querySelectorAll<HTMLButtonElement>("button:not(:disabled)") ?? [])];
     const current = buttons.indexOf(document.activeElement as HTMLButtonElement);
     if (["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) {
       event.preventDefault();
@@ -217,6 +218,8 @@ export function AgendaView(props: Props) {
   const closedEntries = new Set(props.entries.filter((entry) => entry.accountClosed).map((entry) => entry.id));
   const isClosed = (appointment: Appointment) => appointment.accountClosed || closedAppointments.has(appointment.id) || closedEntries.has(appointment.financialEntryId ?? "");
   const menuAppointment = menu ? props.appointments.find((appointment) => appointment.id === menu.appointmentId) : undefined;
+  const menuPhone = props.patients.find(patient => patient.id === menuAppointment?.patientId)?.phone ?? "";
+  const menuWhatsApp = validPostProcedurePhone(menuPhone) ? postProcedureWhatsApp(menuPhone, "") : "";
   const patientName = (appointment: Appointment) => isAbsence(appointment) ? "Ausente" : patientNames.get(appointment.patientId ?? "") ?? "Paciente";
   const serviceNames = (appointment: Appointment) => appointmentPreviewServiceNames(appointment, props.services, props.entries, props.procedures);
   const serviceName = (appointment: Appointment) => serviceNames(appointment).join(" · ") || "Sem serviço";
@@ -314,7 +317,7 @@ export function AgendaView(props: Props) {
       <div className="border-b border-slate-100 px-2 py-1.5 text-[10px] text-slate-500">
         <p className="break-words font-semibold text-slate-700">{patientName(menuAppointment)}</p>
         {!isAbsence(menuAppointment) && <><p data-testid="menu-appointment-service" className="mt-1 break-words">{serviceName(menuAppointment)}</p><p data-testid="menu-appointment-status" className="mt-1 font-semibold">{menuAppointment.status}</p></>}
-        <p className="mt-1">{menuAppointment.startsAt.slice(11, 16)} – {menuAppointment.endsAt.slice(11, 16)}</p>
+        <div className="mt-1 flex items-center justify-between gap-2"><p>{menuAppointment.startsAt.slice(11, 16)} – {menuAppointment.endsAt.slice(11, 16)}</p>{!isAbsence(menuAppointment) && <button type="button" role="menuitem" aria-label={`Abrir WhatsApp de ${patientName(menuAppointment)}`} disabled={!menuWhatsApp} title={menuWhatsApp ? "Abrir conversa no WhatsApp" : "Paciente sem telefone válido. Atualize o cadastro para usar o WhatsApp."} onClick={() => menuAction(() => { window.open(menuWhatsApp, "_blank", "noopener,noreferrer"); })} className="shrink-0 rounded p-1 text-green-600 hover:bg-green-50 focus:bg-green-50 focus:outline-none focus-visible:ring-2 focus-visible:ring-green-600 disabled:cursor-default disabled:opacity-40"><span aria-hidden="true" className="relative block h-5 w-5"><MessageCircle size={20}/><Phone size={10} strokeWidth={2.5} className="absolute left-1 top-1"/></span></button>}</div>
       </div>
       {menu.appointmentIds.length > 1 && !isAbsence(menuAppointment) && <label className="block border-b border-slate-100 px-2 py-2 text-[10px] text-slate-500">Agendamento<select aria-label="Selecionar agendamento da paciente" value={menu.appointmentId} onChange={event => setMenu({ ...menu, appointmentId: event.target.value })} className="mt-1 block w-full min-w-0 rounded border border-avvi-line bg-white p-1 text-[10px] text-slate-700">{menu.appointmentIds.map(id => { const item = props.appointments.find(appointment => appointment.id === id); return item && <option key={id} value={id}>{item.startsAt.slice(11,16)} – {item.endsAt.slice(11,16)} · {serviceName(item)}</option>; })}</select></label>}
       {isAbsence(menuAppointment) ? <button type="button" role="menuitem" onClick={() => menuAction(() => props.removeAbsence(menu.appointmentIds))} className="flex w-full items-center gap-2 rounded px-2 py-2 text-left text-slate-700 hover:bg-slate-100"><X size={14} />Remover ausência</button> : <>
