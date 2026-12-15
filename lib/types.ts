@@ -249,6 +249,7 @@ export type FixedCost = {
   paymentMethod: PaymentMethod;
   replicateMonths: number;
   creditInstallments: number;
+  installment?: { groupId: string; number: number; count: number; totalValue: number };
   professionalReceiptId?: string;
   notes: string;
 };

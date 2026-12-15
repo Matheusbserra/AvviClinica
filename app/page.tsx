@@ -75,6 +75,7 @@ import { SearchSelect } from "@/app/components/SearchSelect";
 import { matchesSearch } from "@/lib/search";
 import { costFilterFields, costFilterOptions, costFilterValue, emptyCostFilters, filterCosts } from "@/lib/costFilters";
 import { classifiedCostType, costProfessionalNames, costProfessionalValue, costRegistrationTypes } from "@/lib/costRegistration";
+import { costInstallmentValues, createCostRecords } from "@/lib/costInstallments";
 import { birthdayInPeriod } from "@/lib/patientBirthdays";
 import { History } from "lucide-react";
 import { UltraformerView } from "@/app/components/UltraformerView";
@@ -1670,14 +1671,9 @@ export default function Home() {
   }
 
   function saveCost() {
-    const base = { ...costForm, id: costForm.id || id("cost"), name: costForm.name.trim() || costForm.notes.trim() || "Custo sem nome", value: Number(costForm.value) || 0, replicateMonths: Number(costForm.replicateMonths) || 0, creditInstallments: Number(costForm.creditInstallments) || 1 };
-    const replicated = Array.from({ length: base.replicateMonths }, (_, index) => ({
-      ...base,
-      id: id("cost"),
-      dueDate: addMonthsToDate(base.dueDate, index + 1),
-      replicateMonths: 0
-    }));
-    setCosts((current) => costForm.id ? current.map((cost) => cost.id === costForm.id ? base : cost) : [base, ...replicated, ...current]);
+    const base = { ...costForm, name: costForm.name.trim() || costForm.notes.trim() || "Custo sem nome", value: Number(costForm.value) || 0, replicateMonths: Number(costForm.replicateMonths) || 0, creditInstallments: Number(costForm.creditInstallments) || 1 };
+    const saved = createCostRecords(base, () => id("cost"));
+    setCosts((current) => costForm.id ? current.map((cost) => cost.id === costForm.id ? base : cost) : [...saved, ...current]);
     setCostForm(makeCostForm());
   }
 
@@ -3416,7 +3412,10 @@ function GoalsView({ selectedMonth, setSelectedMonth, professionals, entries, re
 }
 
 function CostsView({ costForm, setCostForm, costs, setCosts, saveCost, professionals }: { professionals: Professional[]; costForm: ReturnType<typeof makeCostForm>; setCostForm: (form: ReturnType<typeof makeCostForm>) => void; costs: FixedCost[]; setCosts: (items: FixedCost[]) => void; saveCost: () => void }) {
-  const installmentValue = costForm.creditInstallments > 0 ? Number(costForm.value) / Number(costForm.creditInstallments) : Number(costForm.value);
+  const installmentValues = costInstallmentValues(Number(costForm.value), Number(costForm.creditInstallments));
+  const installmentValue = installmentValues[0] ?? 0;
+  const equalInstallments = installmentValues.every(value => value === installmentValue);
+  const [formError, setFormError] = useState("");
   const [periodStart, setPeriodStart] = useState(`${todayKey().slice(0, 7)}-01`);
   const [periodEnd, setPeriodEnd] = useState(format(endOfMonth(parseISO(`${todayKey().slice(0, 7)}-01`)), "yyyy-MM-dd"));
   const [periodMonth, setPeriodMonth] = useState(todayKey().slice(0, 7));
@@ -3437,9 +3436,11 @@ function CostsView({ costForm, setCostForm, costs, setCosts, saveCost, professio
 
   return (
     <div className="space-y-4" data-testid="costs-view">
-      <div className="flex justify-end"><button type="button" aria-haspopup="dialog" onClick={() => { setCostForm(makeCostForm()); setCostDialogOpen(true); }} className="flex items-center gap-2 rounded-lg bg-avvi-blue px-4 py-2 text-sm font-bold text-white"><Plus size={16}/>Cadastro de custo</button></div>
-      {costDialogOpen && <ClinicalDialog title={costForm.id ? "Editar custo" : "Cadastro de custo"} onClose={() => { setCostDialogOpen(false); setCostForm(makeCostForm()); }} footer={<><button type="button" onClick={() => { setCostDialogOpen(false); setCostForm(makeCostForm()); }} className="rounded-lg border border-avvi-line px-4 py-2 text-sm font-bold">Cancelar</button><button type="submit" form="cost-registration" className="rounded-lg bg-avvi-blue px-5 py-2 text-sm font-bold text-white">Salvar custo</button></>}>
-       <form id="cost-registration" onSubmit={event => { event.preventDefault(); saveCost(); setCostDialogOpen(false); }}>
+      <div className="flex justify-end"><button type="button" aria-haspopup="dialog" onClick={() => { setCostForm(makeCostForm()); setFormError(""); setCostDialogOpen(true); }} className="flex items-center gap-2 rounded-lg bg-avvi-blue px-4 py-2 text-sm font-bold text-white"><Plus size={16}/>Cadastro de custo</button></div>
+      {costDialogOpen && <ClinicalDialog title={costForm.installment ? "Editar parcela" : costForm.id ? "Editar custo" : "Cadastro de custo"} onClose={() => { setCostDialogOpen(false); setCostForm(makeCostForm()); }} footer={<><button type="button" onClick={() => { setCostDialogOpen(false); setCostForm(makeCostForm()); }} className="rounded-lg border border-avvi-line px-4 py-2 text-sm font-bold">Cancelar</button><button type="submit" form="cost-registration" className="rounded-lg bg-avvi-blue px-5 py-2 text-sm font-bold text-white">Salvar custo</button></>}>
+       <form id="cost-registration" onSubmit={event => { event.preventDefault(); try { saveCost(); setCostDialogOpen(false); } catch(error) { setFormError(error instanceof Error ? error.message : "Não foi possível salvar o custo."); } }}>
+        {formError && <p role="alert" className="mb-3 rounded-lg bg-red-50 p-3 text-sm text-red-700">{formError}</p>}
+        {costForm.installment && <p className="mb-4 rounded-lg bg-avvi-soft p-3 text-sm">Parcela {costForm.installment.number} de {costForm.installment.count} · Total original da compra: {currency(costForm.installment.totalValue)}. A edição altera somente esta parcela.</p>}
         <div className="grid gap-3 md:grid-cols-3">
           <FormField label="Nome do custo"><input className="input" value={costForm.name} onChange={(event) => setCostForm({ ...costForm, name: event.target.value })} /></FormField>
           <FormField label="Categoria">
@@ -3451,24 +3452,24 @@ function CostsView({ costForm, setCostForm, costs, setCosts, saveCost, professio
           <FormField label="Tipo"><select aria-label="Tipo" className="input" value={costForm.costType ?? ""} onChange={(event) => setCostForm({ ...costForm, costType: event.target.value })}><option value="">Selecione o tipo</option>{costRegistrationTypes.map(type=><option key={type} value={type}>{type}</option>)}</select></FormField>
           <FormField label="Profissional"><select aria-label="Profissional" className="input" value={costForm.professionalName ?? ""} onChange={(event) => setCostForm({ ...costForm, professionalName: event.target.value })}><option value="">Sem profissional</option>{previousProfessional && <option value={costForm.professionalName} disabled>{costForm.professionalName} (cadastro anterior)</option>}{professionalNames.map(name=><option key={name} value={name}>{name}</option>)}</select></FormField>
           <FormField label="Fornecedor"><input className="input" value={costForm.supplier ?? ""} onChange={(event) => setCostForm({ ...costForm, supplier: event.target.value })} /></FormField>
-          <FormField label="Valor"><MoneyInput value={Number(costForm.value)} onChange={(value) => setCostForm({ ...costForm, value })} /></FormField>
-          <FormField label="Vencimento"><input className="input" type="date" required value={costForm.dueDate} onChange={(event) => setCostForm({ ...costForm, dueDate: event.target.value })} /></FormField>
+          <FormField label={costForm.installment ? "Valor da parcela" : costForm.paymentMethod === "Crédito" ? "Valor total da compra" : "Valor"}><MoneyInput value={Number(costForm.value)} onChange={(value) => setCostForm({ ...costForm, value })} /></FormField>
+          <FormField label={costForm.paymentMethod === "Crédito" && !costForm.id ? "Primeiro vencimento" : "Vencimento"}><input className="input" type="date" required value={costForm.dueDate} onChange={(event) => setCostForm({ ...costForm, dueDate: event.target.value })} /></FormField>
           <FormField label="Status"><select aria-label="Status" className="input" value={costForm.status} onChange={(event) => setCostForm({ ...costForm, status: event.target.value as FixedCostStatus })}>{["Pago", "Pendente", "Atrasado"].map((status) => <option key={status}>{status}</option>)}</select></FormField>
           <FormField label="Forma de pagamento"><select aria-label="Forma de pagamento" className="input" value={costForm.paymentMethod} onChange={(event) => setCostForm({ ...costForm, paymentMethod: event.target.value as PaymentMethod, creditInstallments: event.target.value === "Crédito" ? costForm.creditInstallments : 1 })}>{paymentMethods.map((method) => <option key={method}>{method}</option>)}</select></FormField>
-          {costForm.paymentMethod === "Crédito" && (
+          {costForm.paymentMethod === "Crédito" && !costForm.installment && (
             <FormField label="Parcelas no crédito">
               <input className="input" type="number" min={1} max={36} value={costForm.creditInstallments} onChange={(event) => setCostForm({ ...costForm, creditInstallments: Number(event.target.value) || 1 })} />
             </FormField>
           )}
-          {costForm.paymentMethod === "Crédito" && (
+          {costForm.paymentMethod === "Crédito" && !costForm.installment && (
             <div className="rounded-md border border-amber-200 bg-avvi-soft p-3 text-sm">
-              <p className="font-bold text-avvi-ink">{costForm.creditInstallments}x de {currency(installmentValue)}</p>
-              <p className="text-xs text-slate-500">Total do custo: {currency(Number(costForm.value))}</p>
+              <p className="font-bold text-avvi-ink">{equalInstallments ? `${costForm.creditInstallments}x de ${currency(installmentValue)}` : `${costForm.creditInstallments} parcelas de aproximadamente ${currency(Number(costForm.value) / Number(costForm.creditInstallments))}`}</p>
+              <p className="text-xs text-slate-500">Total do custo: {currency(Number(costForm.value))}</p>{!costForm.id && <p className="mt-1 text-xs text-slate-600">Uma parcela por mês, a partir do primeiro vencimento. O total mensal considera apenas a parcela daquele mês.</p>}
             </div>
           )}
-          <FormField label="Replicar para próximos meses">
+          {costForm.paymentMethod !== "Crédito" && !costForm.installment && <FormField label="Replicar para próximos meses">
             <input className="input" type="number" min={0} max={60} value={costForm.replicateMonths} onChange={(event) => setCostForm({ ...costForm, replicateMonths: Number(event.target.value) || 0 })} />
-          </FormField>
+          </FormField>}
           <FormField label="Descrição"><input className="input" value={costForm.notes} onChange={(event) => setCostForm({ ...costForm, notes: event.target.value })} /></FormField>
         </div>
        </form>
@@ -3507,8 +3508,8 @@ function CostsView({ costForm, setCostForm, costs, setCosts, saveCost, professio
             formatDate(cost.dueDate),
             cost.status,
             cost.paymentMethod,
-            cost.paymentMethod === "Crédito" ? `${cost.creditInstallments}x de ${currency(cost.value / Math.max(1, cost.creditInstallments))}` : "-",
-            <ActionButtons key={cost.id} onEdit={() => { setCostForm({...cost,costType:costRegistrationTypes.some(type=>type===cost.costType)?cost.costType:classifiedCostType(cost),professionalName:costProfessionalValue(cost,professionals)}); setCostDialogOpen(true); }} onDelete={() => setCosts(costs.filter((item) => item.id !== cost.id))} />
+            cost.installment ? `Parcela ${cost.installment.number}/${cost.installment.count}` : cost.paymentMethod === "Crédito" ? `${cost.creditInstallments}x de ${currency(cost.value / Math.max(1, cost.creditInstallments))}` : "-",
+            <ActionButtons key={cost.id} onEdit={() => { setCostForm({...cost,costType:costRegistrationTypes.some(type=>type===cost.costType)?cost.costType:classifiedCostType(cost),professionalName:costProfessionalValue(cost,professionals)}); setFormError(""); setCostDialogOpen(true); }} onDelete={() => setCosts(costs.filter((item) => item.id !== cost.id))} />
           ])}
         />
       </Panel>

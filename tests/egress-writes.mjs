@@ -2,7 +2,7 @@ import fs from 'node:fs';import os from 'node:os';import path from 'node:path';i
 import {matchesPostgrestFilters,projectPostgrestRow} from './postgrest-filters-helper.mjs';
 const dir=fs.mkdtempSync(path.join(os.tmpdir(),'avvi-write-egress-')),require=createRequire(import.meta.url),originalFetch=globalThis.fetch;
 try{
- const modules=['patientCredit','paymentFees','postProcedure','packageSessions','stockAccess','inventory','gifts','servicePackages','anamnese','bodyAnamnese','strategyDefinitions','access','accessServer','accountsServer','accessSnapshot','database','supabase','persistence','ultraformer','agendaAvailability','invoices','appointmentServices','checkout','calculations'];
+ const modules=['costInstallments','patientCredit','paymentFees','postProcedure','packageSessions','stockAccess','inventory','gifts','servicePackages','anamnese','bodyAnamnese','strategyDefinitions','access','accessServer','accountsServer','accessSnapshot','database','supabase','persistence','ultraformer','agendaAvailability','invoices','appointmentServices','checkout','calculations'];
  for(const name of [...modules,'route']){
   let source=fs.readFileSync(name==='route'?'app/api/access/data/route.ts':`lib/${name}.ts`,'utf8');
   for(const dep of modules)source=source.replaceAll(`"./${dep}"`,`"./${dep}.mjs"`).replaceAll(`"@/lib/${dep}"`,`"./${dep}.mjs"`);
@@ -114,6 +114,17 @@ try{
  assert.equal(records.get('inventory:'+stock.id).data.quantity,7);
  assert.equal(records.get('gifts:'+gift.id).data.quantity,4);
  result=await save([{entity:'inventory',record_id:stock.id,data:{...stock,quantity:99}}]);assert.equal(result.status,403,'The stock limit still blocks arbitrary quantity changes');
+ const {createCostRecords}=await import(pathToFileURL(path.join(dir,'costInstallments.mjs')));
+ const purchase={id:'',name:'Compra parcelada QA',category:'Custos variáveis',costType:'Compra de produtos',professionalName:'Profissional QA',supplier:'Fornecedor QA',value:10000,dueDate:'2026-12-14',status:'Pendente',paymentMethod:'Crédito',replicateMonths:0,creditInstallments:10,notes:'Teste isolado'};
+ const installments=createCostRecords(purchase,()=>'credit-purchase-qa');
+ const installmentWrites=installments.map(data=>({entity:'fixed_costs',record_id:data.id,data}));
+ assert.equal((await save(installmentWrites)).status,403,'Only users with Costs permission may register installments');
+ user.tabs.push('Custos');result=await save(installmentWrites);assert.equal(result.status,200,await result.text());
+ for(const installment of installments)assert.deepEqual(records.get('fixed_costs:'+installment.id).data,installment,'The protected gateway persists the monthly amount, date and installment metadata');
+ result=await save(installmentWrites);assert.equal(result.status,200,'Retry must not duplicate installments');
+ assert.equal([...records.values()].filter(row=>row.data.installment?.groupId==='credit-purchase-qa').length,10);
+ const edited={...installments[0],value:950};result=await save([{entity:'fixed_costs',record_id:edited.id,data:edited}]);assert.equal(result.status,200);
+ assert.equal(records.get('fixed_costs:'+edited.id).data.value,950);assert.equal(records.get('fixed_costs:'+installments[1].id).data.value,1000);
  failReads=true;result=await save([update({...fresh,notes:'pending'})]);assert.equal(result.status,503,'A failed targeted read must never be treated as an empty agenda');assert.equal(records.get('appointments:fresh').data.accountClosed,true);failReads=false;
  console.log(`PASS: booking ${bookingBytes} B, 25-slot conflict ${bulkConflictBytes} B, closure ${closureBytes} B, clinical create ${clinicalBytes} B, patient edit ${patientBytes} B and stock/gift checkout ${stockBytes} B in isolated fixtures. Absence, permission, stock and read-failure checks preserved; simultaneous visits allowed.`);
 }finally{globalThis.fetch=originalFetch;assert.equal(path.dirname(path.resolve(dir)),path.resolve(os.tmpdir()));fs.rmSync(dir,{recursive:true,force:true});}

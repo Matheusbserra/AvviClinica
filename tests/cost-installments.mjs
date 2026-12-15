@@ -1,0 +1,40 @@
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import ts from 'typescript';
+const compile=file=>ts.transpileModule(fs.readFileSync(file,'utf8'),{compilerOptions:{target:ts.ScriptTarget.ES2022,module:ts.ModuleKind.ES2022}}).outputText;
+const url=code=>'data:text/javascript;base64,'+Buffer.from(code).toString('base64');
+const {costInstallmentValues,costDueMonth,createCostRecords}=await import(url(compile('lib/costInstallments.ts')));
+const {filterCosts,emptyCostFilters}=await import(url(compile('lib/costFilters.ts').replace('"./search"',JSON.stringify(url(compile('lib/search.ts'))))));
+const make=(extra={})=>({id:'',name:'Compra QA',notes:'Produtos QA',category:'Custos variáveis',costType:'Compra de produtos',professionalName:'Ana Viviam',supplier:'Fornecedor QA',value:10000,dueDate:'2026-12-14',status:'Pago',paymentMethod:'Crédito',replicateMonths:12,creditInstallments:10,...extra});
+let sequence=0;
+const id=()=>`cost-qa-${++sequence}`,source=make(),before=structuredClone(source),rows=createCostRecords(source,id);
+assert.equal(rows.length,10);
+assert.equal(new Set(rows.map(row=>row.id)).size,10);
+assert.equal(rows.reduce((sum,row)=>sum+Math.round(row.value*100),0),1000000);
+for(let index=0;index<10;index++){
+ const expected=costDueMonth(source.dueDate,index),row=rows[index];
+ assert.equal(row.value,1000);assert.equal(row.dueDate,expected);
+ assert.equal(row.status,index===0?'Pago':'Pendente');assert.equal(row.creditInstallments,1);assert.equal(row.replicateMonths,0);
+ assert.deepEqual(row.installment,{groupId:rows[0].id,number:index+1,count:10,totalValue:10000});
+ for(const field of ['name','notes','category','costType','professionalName','supplier','paymentMethod'])assert.equal(row[field],source[field]);
+ const month=expected.slice(0,7),filtered=filterCosts(rows,emptyCostFilters,month+'-01',month+'-31');
+ assert.equal(filtered.length,1);assert.equal(filtered.reduce((sum,cost)=>sum+cost.value,0),1000,'Each monthly total contains only its installment');
+}
+assert.equal(filterCosts(rows,emptyCostFilters,'2027-10-01','2027-10-31').length,0,'No eleventh installment');
+assert.deepEqual(source,before,'Creation must not mutate the form');
+assert.deepEqual(costInstallmentValues(100,3),[33.34,33.33,33.33]);
+assert.deepEqual(costInstallmentValues(-100,3),[-33.34,-33.33,-33.33]);
+assert.deepEqual(costInstallmentValues(0.01,3),[0.01,0,0]);
+for(const [value,count] of [[100,3],[999.99,36],[10000,10],[0.02,7],[-100,3]])assert.equal(costInstallmentValues(value,count).reduce((sum,value)=>sum+Math.round(value*100),0),Math.round(value*100));
+for(const count of [0,-1,1.5,37,Infinity,NaN]){assert.deepEqual(costInstallmentValues(100,count),[]);assert.throws(()=>createCostRecords(make({creditInstallments:count}),id));}
+for(const value of [Infinity,NaN,Number.MAX_VALUE])assert.throws(()=>createCostRecords(make({value}),id));
+assert.deepEqual([0,1,2,3].map(offset=>costDueMonth('2027-01-31',offset)),['2027-01-31','2027-02-28','2027-03-31','2027-04-30']);
+assert.equal(costDueMonth('2028-01-31',1),'2028-02-29');
+assert.equal(costDueMonth('2026-12-31',1),'2027-01-31');
+for(const date of ['','2026-02-30','2026-13-01','2026-1-01'])assert.throws(()=>createCostRecords(make({dueDate:date}),id));
+assert.equal(createCostRecords(make({status:'Atrasado'}),id)[0].status,'Atrasado');
+const single=createCostRecords(make({creditInstallments:1}),id);assert.equal(single.length,1);assert.equal(single[0].value,10000);assert.equal(single[0].replicateMonths,0);
+const recurring=createCostRecords(make({paymentMethod:'Pix',value:500,replicateMonths:2,dueDate:'2027-01-31'}),id);
+assert.equal(recurring.length,3);assert.ok(recurring.every(row=>row.value===500&&!row.installment));assert.equal(recurring[1].dueDate,'2027-02-28');assert.equal(recurring[2].dueDate,'2027-03-31');
+for(const existing of [rows[0],make({id:'legacy',creditInstallments:10}),make({id:'imported',value:1000,creditInstallments:1})])assert.deepEqual(createCostRecords(existing,()=>assert.fail('Editing must not create IDs')),[existing]);
+console.log('PASS: R$10,000 / 10 creates ten monthly R$1,000 costs and exact filtered totals; cent rounding, year/leap/end-of-month dates, statuses, stale replication, ordinary recurrence and independent edits/imported costs. Fictional fixtures only.');
