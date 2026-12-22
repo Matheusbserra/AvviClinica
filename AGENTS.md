@@ -23,3 +23,10 @@ node tests/procedure-entry-total-ui.mjs
 ```
 
 O teste de tela usa uma prévia local isolada na porta 3107 e a variável `AVVI_TEST_ADMIN_PASSWORD`.
+
+## Regressão obrigatória de comissão profissional
+
+- A comissão proporcional incide no lucro depois dos custos e das taxas, com o desconto já refletido no recebido. No exemplo com lucro de R$ 670, 70% resulta em R$ 469 e 30% em R$ 201.
+- Relatório, simulação, lançamento, pagamento profissional, PDF e custo vinculado precisam manter os valores coerentes. A segunda via preserva o valor originalmente emitido.
+- O comando `pnpm run test:commission` roda antes do build de publicação. O GitHub também roda esse comando e `pnpm run test:commission:ui` em cada push e pull request.
+- Execute os dois comandos antes de publicar mudanças que possam afetar o cálculo ou o recibo. O teste de tela abre uma prévia local com dados fictícios e usa Chromium do Playwright. Para prepará-lo, execute `pnpm exec playwright install chromium`.

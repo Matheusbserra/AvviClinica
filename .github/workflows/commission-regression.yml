@@ -1,0 +1,32 @@
+name: Regressão de comissão
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  commission:
+    name: Comissão e recibo profissional
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+      - uses: pnpm/action-setup@v4
+        with:
+          version: "11.9.0"
+      - name: Instalar dependências
+        run: pnpm install --frozen-lockfile
+      - name: Conferir cálculo, relatório e simulação
+        run: pnpm run test:commission
+      - name: Preparar o Chromium
+        run: pnpm exec playwright install --with-deps chromium
+      - name: Conferir pagamento, recibo PDF e custo vinculado
+        run: pnpm run test:commission:ui

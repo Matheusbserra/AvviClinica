@@ -2,14 +2,21 @@ import assert from "node:assert/strict";
 import fs from "node:fs/promises";
 import { navigationButton } from "./navigation-helper.mjs";
 
-const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ?? "file:///C:/Users/mathe/.cache/codex-runtimes/codex-primary-runtime/dependencies/node/node_modules/playwright/index.mjs");
+const { chromium } = await import(process.env.PLAYWRIGHT_MODULE ?? "playwright");
 const origin = process.env.AVVI_TEST_URL ?? "http://127.0.0.1:3107";
 assert.ok(["127.0.0.1", "localhost"].includes(new URL(origin).hostname));
-const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_PATH ?? "C:/Program Files/Google/Chrome/Application/chrome.exe" });
+const browser = await chromium.launch({ headless: true, executablePath: process.env.CHROME_PATH });
 const page = await browser.newPage();
 const key = "avvi.data.snapshot.v1";
 try {
-  await page.route("**/api/access", route => route.fulfill({ json: { user: { login: "admin", role: "admin" } } }));
+  await page.route("**/*", route => {
+    const url = new URL(route.request().url());
+    if (url.origin !== origin) return route.abort();
+    if (url.pathname === "/api/access") {
+      return route.fulfill({ json: { user: { login: "admin", role: "admin" } } });
+    }
+    return route.continue();
+  });
   await page.goto(origin);
   await page.getByRole("status", { name: "Status do salvamento" }).filter({ hasText: "Prévia local" }).waitFor();
   await page.evaluate(key => {
@@ -43,9 +50,13 @@ try {
   await row.getByRole("checkbox").check();
   const download = page.waitForEvent("download");
   await page.getByRole("button", { name: "Gerar recibo", exact: true }).click();
-  assert.match((await download).suggestedFilename(), /^pagamento-profissional-/);
+  const receipt = await download;
+  assert.match(receipt.suggestedFilename(), /^pagamento-profissional-/);
+  assert.match(await fs.readFile(await receipt.path(), "latin1"), /470,28/, "The PDF must show the same commission as the payment screen");
   await page.waitForFunction(key => JSON.parse(localStorage.getItem(key)).data.professional_receipts[0]?.total === 470.28, key);
   const data = await page.evaluate(key => JSON.parse(localStorage.getItem(key)).data, key);
+  assert.equal(data.financial_entries[0].payments[0].fee, 28.17);
+  assert.equal(data.financial_entries[0].procedureLines[0].professionalPercent, 70);
   assert.equal(data.fixed_costs.find(cost => cost.professionalReceiptId === data.professional_receipts[0].id).value, 470.28);
   await page.evaluate(key => {
     const snapshot = JSON.parse(localStorage.getItem(key));

@@ -15,8 +15,8 @@ const entry = {
 };
 
 assert.equal(calculateEntry(entry).baseProfit, 670);
-assert.equal(calculateEntry(entry).professionalValue, 201, "30% of the actual R$670 profit");
 assert.equal(calculateEntry({ ...entry, professionalPercent: 70 }).professionalValue, 469, "70% of R$670 must not become R$489");
+assert.equal(calculateEntry(entry).professionalValue, 201, "30% of the actual R$670 profit");
 assert.equal(calculateEntry({ ...entry, discountSplit: "Empresa assume" }).professionalValue, 231);
 assert.equal(calculateEntry({ ...entry, discountSplit: "Profissional assume" }).professionalValue, 131);
 assert.equal(calculateEntry({ ...entry, accountClosed: undefined, payments: [{ amount: 0, fee: 0, discount: 0 }] }).professionalValue, 0);
