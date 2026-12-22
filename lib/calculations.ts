@@ -1,4 +1,4 @@
-﻿import type { Appointment, Service, DiscountSplit, FinancialEntry, FixedCost, RevenueEntry } from "./types";
+﻿import type { Appointment, Service, FinancialEntry, FixedCost, RevenueEntry } from "./types";
 
 export type FinancialSummary = {
   grossRevenue: number;
@@ -27,48 +27,93 @@ export function monthKey(date: string) {
   return date.slice(0, 7);
 }
 
-export function calculateEntry(entry: Pick<FinancialEntry, "quantity" | "servicePrice" | "productCost" | "machineFee" | "commercialDiscount" | "professionalPercent" | "discountSplit" | "payments" | "procedureLines" | "accountClosed" | "products">): FinancialSummary {
+type CalculatedEntry = Pick<FinancialEntry, "quantity" | "servicePrice" | "productCost" | "machineFee" | "commercialDiscount" | "professionalPercent" | "discountSplit" | "payments" | "procedureLines" | "accountClosed" | "products">;
+
+const cents = (amount: number | undefined) => Math.round((Number(amount) || 0) * 100);
+const sum = (values: number[]) => values.reduce((total, value) => total + value, 0);
+
+function distributeCents(total: number, weights: number[]) {
+  const weightTotal = sum(weights);
+  let weighted = 0;
+  let assigned = 0;
+  return weights.map((weight, index) => {
+    weighted += weight;
+    const share = Math.round(total * (weightTotal ? weighted / weightTotal : (index + 1) / weights.length));
+    const value = share - assigned;
+    assigned = share;
+    return value;
+  });
+}
+
+export function calculateEntryBreakdown(entry: CalculatedEntry) {
   const lines = entry.procedureLines?.length ? entry.procedureLines : [{
     quantity: entry.quantity,
     servicePrice: entry.servicePrice,
     productCost: entry.productCost,
-    professionalPercent: entry.professionalPercent
+    professionalPercent: entry.professionalPercent,
+    discount: 0
   }];
-  const grossRevenue = lines.reduce((sum, line) => sum + line.servicePrice * line.quantity, 0);
-  const paymentTotal = entry.payments.reduce((sum, item) => sum + item.amount, 0);
-  const paymentFees = entry.payments.reduce((sum, item) => sum + item.fee, 0);
-  const paymentDiscounts = entry.payments.reduce((sum, item) => sum + item.discount, 0);
-  const machineFee = entry.machineFee + paymentFees;
-  const discount = entry.commercialDiscount + paymentDiscounts;
-  const discountedGross = Math.max(0, grossRevenue - discount);
-  const received = entry.accountClosed ? paymentTotal : paymentTotal || discountedGross;
-  const productCost = lines.reduce((sum, line) => sum + line.productCost * line.quantity, 0) + (entry.products ?? []).reduce((sum, product) => sum + product.unitCost * product.quantity, 0) + machineFee;
-  const baseProfitBeforeSplit = received - productCost;
-  const weightedPercent = grossRevenue
-    ? lines.reduce((sum, line) => sum + line.servicePrice * line.quantity * line.professionalPercent, 0) / grossRevenue
-    : entry.professionalPercent;
-  const professionalBaseBeforeDiscount = Math.max(0, baseProfitBeforeSplit + discount);
-  const discountImpact = splitDiscountImpact(discount, entry.discountSplit);
-  const professionalValue = Math.max(0, professionalBaseBeforeDiscount * (weightedPercent / 100) - discountImpact.professional);
-  const companyValue = baseProfitBeforeSplit - professionalValue;
-
-  return {
-    grossRevenue,
-    paymentTotal: entry.accountClosed ? paymentTotal : paymentTotal || grossRevenue,
-    machineFee,
-    discount,
-    productCost,
-    received,
-    baseProfit: baseProfitBeforeSplit,
-    professionalValue,
-    companyValue
+  const gross = lines.map(line => cents(line.servicePrice * line.quantity));
+  const grossRevenue = sum(gross);
+  const payments = entry.payments ?? [];
+  const paymentTotal = sum(payments.map(payment => cents(payment.amount)));
+  const machineFee = cents(entry.machineFee) + sum(payments.map(payment => cents(payment.fee)));
+  const commercialDiscount = cents(entry.commercialDiscount);
+  const paymentDiscount = sum(payments.map(payment => cents(payment.discount)));
+  const discount = commercialDiscount + paymentDiscount;
+  const hasRecordedPayment = entry.accountClosed || payments.length > 0;
+  const received = hasRecordedPayment ? paymentTotal : Math.max(0, grossRevenue - discount);
+  const weights = gross.map(amount => Math.max(0, amount));
+  const storedDiscount = lines.map(line => cents(line.discount));
+  const itemDiscount = sum(storedDiscount) === commercialDiscount ? storedDiscount : distributeCents(commercialDiscount, weights);
+  const extraDiscount = distributeCents(paymentDiscount, weights);
+  const discounts = itemDiscount.map((amount, index) => amount + extraDiscount[index]);
+  const netWeights = gross.map((amount, index) => Math.max(0, amount - discounts[index]));
+  const receipts = distributeCents(received, netWeights.some(Boolean) ? netWeights : weights);
+  const fees = distributeCents(machineFee, weights);
+  const sharedCost = distributeCents(sum((entry.products ?? []).map(product => cents(product.unitCost * product.quantity))), weights);
+  const costs = lines.map((line, index) => cents(line.productCost * line.quantity) + sharedCost[index]);
+  const profits = receipts.map((amount, index) => amount - costs[index] - fees[index]);
+  const baseProfit = sum(profits);
+  const rates = lines.map(line => Math.min(100, Math.max(0, Number(line.professionalPercent ?? entry.professionalPercent) || 0)));
+  const commissions = profits.map((profit, index) => {
+    const rate = rates[index] / 100;
+    if (entry.discountSplit === "Empresa assume") return (profit + discounts[index]) * rate;
+    if (entry.discountSplit === "Profissional assume") return (profit + discounts[index]) * rate - discounts[index];
+    return profit * rate;
+  });
+  const professionalValue = received > 0 ? Math.max(0, Math.round(sum(commissions))) : 0;
+  let runningCommission = 0;
+  const rows = lines.map((_, index) => {
+    const previous = Math.round(runningCommission);
+    runningCommission += commissions[index];
+    return {
+      gross: gross[index] / 100,
+      received: receipts[index] / 100,
+      cost: costs[index] / 100,
+      fee: fees[index] / 100,
+      discount: discounts[index] / 100,
+      profit: profits[index] / 100,
+      professionalPercent: rates[index],
+      professionalValue: professionalValue ? (Math.round(runningCommission) - previous) / 100 : 0
+    };
+  });
+  const summary: FinancialSummary = {
+    grossRevenue: grossRevenue / 100,
+    paymentTotal: (hasRecordedPayment ? paymentTotal : grossRevenue) / 100,
+    machineFee: machineFee / 100,
+    discount: discount / 100,
+    productCost: (sum(costs) + machineFee) / 100,
+    received: received / 100,
+    baseProfit: baseProfit / 100,
+    professionalValue: professionalValue / 100,
+    companyValue: (baseProfit - professionalValue) / 100
   };
+  return { summary, rows };
 }
 
-export function splitDiscountImpact(discount: number, split: DiscountSplit) {
-  if (split === "Empresa assume") return { company: discount, professional: 0 };
-  if (split === "Profissional assume") return { company: 0, professional: discount };
-  return { company: discount / 2, professional: discount / 2 };
+export function calculateEntry(entry: CalculatedEntry): FinancialSummary {
+  return calculateEntryBreakdown(entry).summary;
 }
 
 export function summarizeMonth(revenues: RevenueEntry[], fixedCosts: FixedCost[], key: string) {

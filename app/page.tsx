@@ -101,7 +101,7 @@ import { importedClients } from "@/lib/importedClients";
 import { importedRevenues } from "@/lib/importedRevenues";
 import { importedCosts } from "@/lib/importedCosts";
 import { applyProcedureCostOverrides } from "@/lib/procedureCosts";
-import { calculateEntry, currency, excludeZeroAccounts, monthKey, percent, splitDiscountImpact, summarizeMonth } from "@/lib/calculations";
+import { calculateEntry, calculateEntryBreakdown, currency, excludeZeroAccounts, monthKey, percent, summarizeMonth } from "@/lib/calculations";
 import { isSupabaseConfigured, supabase } from "@/lib/supabase";
 import { appDataTableMissing, selectInitialEntityStates, selectCloudState, syncEntityDiffs, setDatabaseAccess, saveStockMovement } from "@/lib/database";
 import type { Appointment, AppointmentStatus, DiscountSplit, FinancialEntry, FixedCost, FixedCostStatus, Patient, PaymentItem, PaymentMethod, Procedure, ProcedureLine, Professional, ProfessionalPaymentReceipt, Receipt, RevenueEntry, Service, InventoryItem, ProductUsage, ClosedAccount, FollowUpRule, FollowUpContact, FollowUpLog, GiftStockItem, UltraformerTip, AnamneseRecord, ProfessionalStrategy, ViewMode } from "@/lib/types";
@@ -271,33 +271,11 @@ function professionalPercentForEntry(entry: Pick<FinancialEntry, "procedureLines
 
 function professionalReceiptProcedureRows(entry: FinancialEntry, procedureNameForLine: (line: ProcedureLine) => string) {
   const lines = entry.procedureLines?.length ? entry.procedureLines : [entryToLine(entry)];
-  const grossTotal = lines.reduce((sum, line) => sum + Number(line.servicePrice) * Number(line.quantity), 0);
-  const machineFee = entry.payments.reduce((sum, payment) => sum + Number(payment.fee || 0), 0) + Number(entry.machineFee || 0);
-  const discount = Number(entry.commercialDiscount || 0) + entry.payments.reduce((sum, payment) => sum + Number(payment.discount || 0), 0);
-
-  return lines.map((line) => {
-    const gross = Number(line.servicePrice) * Number(line.quantity);
-    const ratio = grossTotal ? gross / grossTotal : 0;
-    const lineDiscount = discount * ratio;
-    const lineFee = machineFee * ratio;
-    const lineCost = Number(line.productCost) * Number(line.quantity) + (entry.products ?? []).reduce((sum, product) => sum + product.unitCost * product.quantity, 0) * ratio;
-    const received = Math.max(0, gross - lineDiscount);
-    const profit = received - lineCost - lineFee;
-    const professionalBeforeDiscount = Math.max(0, gross - lineCost - lineFee) * (Number(line.professionalPercent) / 100);
-    const professionalValue = Math.max(0, professionalBeforeDiscount - splitDiscountImpact(lineDiscount, entry.discountSplit).professional);
-
-    return {
-      procedure: procedureNameForLine(line),
-      quantity: Number(line.quantity) || 1,
-      gross,
-      cost: lineCost,
-      fee: lineFee,
-      discount: lineDiscount,
-      profit,
-      professionalPercent: Number(line.professionalPercent) || 0,
-      professionalValue
-    };
-  });
+  return calculateEntryBreakdown(entry).rows.map((row, index) => ({
+    ...row,
+    procedure: procedureNameForLine(lines[index]),
+    quantity: Number(lines[index].quantity) || 1
+  }));
 }
 
 function makeRevenueFromFinancialEntry(entry: FinancialEntry, patientName: string): RevenueEntry {
@@ -1507,19 +1485,19 @@ export default function Home() {
     } finally { setReceiptBusy(false); }
   }
 
-  async function saveProfessionalReceiptPdf(selectedEntries: FinancialEntry[], professionalId: string, issuedAt: string) {
+  async function saveProfessionalReceiptPdf(selectedEntries: FinancialEntry[], professionalId: string, issuedAt: string, issuedReceipt?: ProfessionalPaymentReceipt) {
     const professional = professionals.find((item) => item.id === professionalId);
     const receiptRows = selectedEntries.flatMap((entry) => professionalReceiptProcedureRows(
       entry,
       (line) => procedures.find((procedure) => procedure.id === line.procedureId)?.name || line.manualProcedure || procedureName(entry)
     ).map((row) => ({ entry, row })));
-    const total = receiptRows.reduce((sum, item) => sum + item.row.professionalValue, 0);
-    const totalPaid = receiptRows.reduce((sum, item) => sum + item.row.gross, 0);
+    const total = moneyRound(receiptRows.reduce((sum, item) => sum + item.row.professionalValue, 0));
+    const totalPaid = moneyRound(receiptRows.reduce((sum, item) => sum + item.row.received, 0));
     const totalProductCost = receiptRows.reduce((sum, item) => sum + item.row.cost, 0);
     const totalMachineFee = receiptRows.reduce((sum, item) => sum + item.row.fee, 0);
     const totalDiscount = receiptRows.reduce((sum, item) => sum + item.row.discount, 0);
-    const totalCost = totalProductCost + totalMachineFee + totalDiscount;
-    const totalProfit = totalPaid - totalCost;
+    const totalCost = moneyRound(totalProductCost + totalMachineFee);
+    const totalProfit = moneyRound(totalPaid - totalCost);
     const doc = new jsPDF();
     const logo = await imageToDataUrl("/logo-avvi.png");
     if (logo) {
@@ -1529,9 +1507,26 @@ export default function Home() {
     doc.text("Recibo de Pagamento Profissional", 105, 36, { align: "center" });
     doc.setFontSize(12);
     doc.line(20, 42, 190, 42);
-    doc.text(`Profissional: ${professional?.name ?? "Selecionadas"}`, 20, 54);
+    doc.text(`Profissional: ${issuedReceipt?.professionalName ?? professional?.name ?? "Selecionadas"}`, 20, 54);
     doc.text(`Data de emissão: ${formatDate(issuedAt)}`, 20, 64);
     doc.setFontSize(14);
+    if (issuedReceipt && moneyRound(issuedReceipt.total) !== total) {
+      doc.text(`Total registrado na emissão: ${currency(issuedReceipt.total)}`, 20, 78);
+      doc.setFontSize(9);
+      doc.text("Segunda via com o valor registrado no recibo original.", 20, 90);
+      const columns = ["Data", "Paciente", "Procedimento"];
+      const widths = [28, 66, 86];
+      let y = 102 + drawPdfRow(doc, columns, widths, 15, 102, true);
+      for (const entry of selectedEntries) {
+        if (y > 252) {
+          doc.addPage();
+          y = 24 + drawPdfRow(doc, columns, widths, 15, 24, true);
+        }
+        y += drawPdfRow(doc, [formatDate(entry.date), patientName(entry.patientId), procedureName(entry)], widths, 15, y, false);
+      }
+      doc.save(`pagamento-profissional-${issuedReceipt.professionalName}.pdf`);
+      return issuedReceipt.total;
+    }
     doc.text(`Total a pagar: ${currency(total)}`, 20, 78);
     doc.setFontSize(9);
     let y = 94;
@@ -1545,7 +1540,7 @@ export default function Home() {
       professionalValue: total
     }, 10, y);
     y += 7;
-    const headers = ["Data", "Paciente", "Produto", "Qtd", "Valor", "Custo", "Taxa", "Desc.", "Lucro", "%", "V. Prof."];
+    const headers = ["Data", "Paciente", "Produto", "Qtd", "Recebido", "Custo", "Taxa", "Desc.", "Lucro", "%", "V. Prof."];
     const widths = [14, 24, 35, 8, 17, 17, 15, 15, 17, 9, 17];
     y += drawPdfRow(doc, headers, widths, 10, y, true);
     receiptRows.forEach(({ entry, row }) => {
@@ -1559,12 +1554,12 @@ export default function Home() {
         patientName(entry.patientId),
         row.procedure,
         String(row.quantity),
-        currency(row.gross),
+        currency(row.received),
         currency(row.cost),
         currency(row.fee),
         currency(row.discount),
         currency(row.profit),
-        `${row.professionalPercent.toFixed(0)}%`,
+        `${row.professionalPercent.toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%`,
         currency(row.professionalValue)
       ], widths, 10, y, false);
     });
@@ -1627,7 +1622,7 @@ export default function Home() {
       window.alert("Não encontrei os lançamentos deste recibo para abrir o PDF novamente.");
       return;
     }
-    await saveProfessionalReceiptPdf(receiptEntries, receipt.professionalId, receipt.date);
+    await saveProfessionalReceiptPdf(receiptEntries, receipt.professionalId, receipt.date, receipt);
   }
 
   function deleteProfessionalReceipt(receiptId: string) {
@@ -2193,9 +2188,9 @@ function FinancialView(props: {
   const summary = calculateEntry(props.entryForm);
   const productCost = productCostOnly(props.entryForm);
   const totalServices = servicesTotal(props.entryForm);
-  const totalReceived = props.entryForm.payments.reduce((sum, payment) => sum + (Number(payment.amount) || 0), 0);
-  const totalCost = productCost + summary.discount + summary.machineFee;
-  const profit = totalServices - totalCost;
+  const totalReceived = summary.received;
+  const totalCost = summary.productCost;
+  const profit = summary.baseProfit;
   const initialPeriod = monthPeriod(props.selectedMonth);
   const [periodStart, setPeriodStart] = useState(initialPeriod.start);
   const [periodEnd, setPeriodEnd] = useState(initialPeriod.end);
@@ -2209,13 +2204,20 @@ function FinancialView(props: {
     setPeriodEnd(period.end);
   }
 
+  function changeFirstPaymentAmount(amount: number) {
+    const [first = { ...blankPayment, id: id("payment") }, ...others] = props.entryForm.payments;
+    const fee = first.method === "Crédito" ? calculateCardFee(amount, first.cardBrand, first.installments)
+      : first.method === "Débito" ? calculateDebitFee(amount) : 0;
+    return [{ ...first, amount, fee }, ...others];
+  }
+
   function updateLine(index: number, patch: Partial<ProcedureLine>) {
     const procedureLines = props.entryForm.procedureLines.map((line, lineIndex) => lineIndex === index ? { ...line, ...patch } : line);
     const gross = procedureLines.reduce((sum, line) => sum + Number(line.servicePrice) * Number(line.quantity), 0);
     const previousGross = servicesTotal(props.entryForm);
     const otherPayments = props.entryForm.payments.slice(1).reduce((sum, payment) => sum + payment.amount, 0);
     const paymentAmount = Math.max(0, Math.round((gross - (Number(props.entryForm.commercialDiscount) || 0) - otherPayments) * 100) / 100);
-    props.setEntryForm({ ...props.entryForm, procedureLines, payments: Math.round(gross * 100) === Math.round(previousGross * 100) ? props.entryForm.payments : [{ ...props.entryForm.payments[0], amount: paymentAmount }, ...props.entryForm.payments.slice(1)] });
+    props.setEntryForm({ ...props.entryForm, procedureLines, payments: Math.round(gross * 100) === Math.round(previousGross * 100) ? props.entryForm.payments : changeFirstPaymentAmount(paymentAmount) });
   }
 
   function updateCommercialDiscount(value: number) {
@@ -2225,7 +2227,7 @@ function FinancialView(props: {
     props.setEntryForm({
       ...props.entryForm,
       commercialDiscount: value,
-      payments: [{ ...props.entryForm.payments[0], amount: paymentAmount }, ...props.entryForm.payments.slice(1)]
+      payments: changeFirstPaymentAmount(paymentAmount)
     });
   }
 
@@ -2235,13 +2237,20 @@ function FinancialView(props: {
       procedureId,
       totalPriceOverride: undefined,
       servicePrice: procedure?.price ?? 0,
-      productCost: procedure?.averageCost ?? 0,
-      professionalPercent: props.professionals.find((item) => item.id === props.entryForm.professionalId)?.commissionPercent ?? 70
+      productCost: procedure?.averageCost ?? 0
     });
   }
 
+  function selectProfessional(professionalId: string) {
+    const previousRate = props.professionals.find(person => person.id === props.entryForm.professionalId)?.commissionPercent ?? 70;
+    const rate = props.professionals.find(person => person.id === professionalId)?.commissionPercent ?? 70;
+    const procedureLines = props.entryForm.procedureLines.map(line => line.professionalPercent === previousRate ? { ...line, professionalPercent: rate } : line);
+    props.setEntryForm({ ...props.entryForm, professionalId, professionalPercent: rate, procedureLines });
+  }
+
   function addLine() {
-    props.setEntryForm({ ...props.entryForm, procedureLines: [...props.entryForm.procedureLines, makeProcedureLine()] });
+    const rate = props.professionals.find(person => person.id === props.entryForm.professionalId)?.commissionPercent ?? 70;
+    props.setEntryForm({ ...props.entryForm, procedureLines: [...props.entryForm.procedureLines, { ...makeProcedureLine(), professionalPercent: rate }] });
   }
 
   function removeLine(index: number) {
@@ -2278,7 +2287,7 @@ function FinancialView(props: {
             </select>
           </FormField>
           <FormField label="Profissional">
-            <select value={props.entryForm.professionalId} onChange={(event) => props.setEntryForm({ ...props.entryForm, professionalId: event.target.value })} className="input">
+            <select value={props.entryForm.professionalId} onChange={(event) => selectProfessional(event.target.value)} className="input">
               <option value="">Selecione</option>
               {props.professionals.map((professional) => <option key={professional.id} value={professional.id}>{professional.name}</option>)}
             </select>
@@ -3740,7 +3749,7 @@ function drawProfessionalReceiptSummary(doc: jsPDF, values: { productCost: numbe
     { label: "Desconto", value: values.totalDiscount, color: [220, 38, 38] },
     { label: "Taxa maq.", value: values.totalMachineFee, color: [194, 65, 12] },
     { label: "Custo total", value: values.totalCost, color: [71, 85, 105] },
-    { label: "Total serviços", value: values.totalPaid, color: [15, 23, 42] },
+    { label: "Total recebido", value: values.totalPaid, color: [15, 23, 42] },
     { label: "Lucro", value: values.totalProfit, color: [0, 139, 92] },
     { label: "V. profissional", value: values.professionalValue, color: [99, 102, 241] }
   ];
@@ -3774,9 +3783,9 @@ function drawProfessionalReceiptFormulas(doc: jsPDF, y: number) {
   doc.setFontSize(7);
   doc.setTextColor(71, 85, 105);
   doc.text("Fórmulas utilizadas:", 14, y + 6);
-  doc.text("Custo total = desconto + custo dos produtos + taxa da maquininha", 14, y + 12);
-  doc.text("Lucro = total de serviços - custo total", 14, y + 17);
-  doc.text("Valor profissional = lucro x % profissional cadastrado", 14, y + 22);
+  doc.text("Custo total = custo dos produtos + taxa da maquininha", 14, y + 12);
+  doc.text("Lucro = valor recebido - custo total", 14, y + 17);
+  doc.text("Valor profissional = percentual sobre o lucro, conforme a divisão do desconto", 14, y + 22);
   doc.setTextColor(0, 0, 0);
   return y + 24;
 }
