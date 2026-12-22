@@ -23,7 +23,7 @@ jobs:
         with:
           version: "11.9.0"
       - name: Instalar dependências
-        run: pnpm install --frozen-lockfile
+        run: pnpm install --frozen-lockfile --ignore-scripts
       - name: Conferir cálculo, relatório e simulação
         run: pnpm run test:commission
       - name: Preparar o Chromium
