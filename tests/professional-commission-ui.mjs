@@ -52,7 +52,13 @@ try {
   await page.getByRole("button", { name: "Gerar recibo", exact: true }).click();
   const receipt = await download;
   assert.match(receipt.suggestedFilename(), /^pagamento-profissional-/);
-  assert.match(await fs.readFile(await receipt.path(), "latin1"), /470,28/, "The PDF must show the same commission as the payment screen");
+  const receiptPath = await receipt.path();
+  const receiptPdf = await fs.readFile(receiptPath, "latin1");
+  assert.match(receiptPdf, /470,28/, "The PDF must show the same commission as the payment screen");
+  assert.match(receiptPdf, /328,17/, "Displayed total cost includes products, discount and card fee");
+  assert.match(receiptPdf, /671,83/, "The discount already applied to receipts must not reduce profit again");
+  assert.match(receiptPdf, /74,65%/, "Profit margin uses the amount received");
+  if (process.env.AVVI_TEST_PDF_PATH) await fs.copyFile(receiptPath, process.env.AVVI_TEST_PDF_PATH);
   await page.waitForFunction(key => JSON.parse(localStorage.getItem(key)).data.professional_receipts[0]?.total === 470.28, key);
   const data = await page.evaluate(key => JSON.parse(localStorage.getItem(key)).data, key);
   assert.equal(data.financial_entries[0].payments[0].fee, 28.17);

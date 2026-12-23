@@ -1496,8 +1496,8 @@ export default function Home() {
     const totalProductCost = receiptRows.reduce((sum, item) => sum + item.row.cost, 0);
     const totalMachineFee = receiptRows.reduce((sum, item) => sum + item.row.fee, 0);
     const totalDiscount = receiptRows.reduce((sum, item) => sum + item.row.discount, 0);
-    const totalCost = moneyRound(totalProductCost + totalMachineFee);
-    const totalProfit = moneyRound(totalPaid - totalCost);
+    const totalCost = moneyRound(totalProductCost + totalDiscount + totalMachineFee);
+    const totalProfit = moneyRound(receiptRows.reduce((sum, item) => sum + item.row.profit, 0));
     const doc = new jsPDF();
     const logo = await imageToDataUrl("/logo-avvi.png");
     if (logo) {
@@ -1506,7 +1506,9 @@ export default function Home() {
     doc.setFontSize(18);
     doc.text("Recibo de Pagamento Profissional", 105, 36, { align: "center" });
     doc.setFontSize(12);
+    doc.setDrawColor(184, 134, 43);
     doc.line(20, 42, 190, 42);
+    doc.setDrawColor(0, 0, 0);
     doc.text(`Profissional: ${issuedReceipt?.professionalName ?? professional?.name ?? "Selecionadas"}`, 20, 54);
     doc.text(`Data de emissão: ${formatDate(issuedAt)}`, 20, 64);
     doc.setFontSize(14);
@@ -1516,13 +1518,13 @@ export default function Home() {
       doc.text("Segunda via com o valor registrado no recibo original.", 20, 90);
       const columns = ["Data", "Paciente", "Procedimento"];
       const widths = [28, 66, 86];
-      let y = 102 + drawPdfRow(doc, columns, widths, 15, 102, true);
+      let y = 102 + drawPdfRow(doc, columns, widths, 15, 102, true, true);
       for (const entry of selectedEntries) {
         if (y > 252) {
           doc.addPage();
-          y = 24 + drawPdfRow(doc, columns, widths, 15, 24, true);
+          y = 24 + drawPdfRow(doc, columns, widths, 15, 24, true, true);
         }
-        y += drawPdfRow(doc, [formatDate(entry.date), patientName(entry.patientId), procedureName(entry)], widths, 15, y, false);
+        y += drawPdfRow(doc, [formatDate(entry.date), patientName(entry.patientId), procedureName(entry)], widths, 15, y, false, true);
       }
       doc.save(`pagamento-profissional-${issuedReceipt.professionalName}.pdf`);
       return issuedReceipt.total;
@@ -1542,12 +1544,12 @@ export default function Home() {
     y += 7;
     const headers = ["Data", "Paciente", "Produto", "Qtd", "Recebido", "Custo", "Taxa", "Desc.", "Lucro", "%", "V. Prof."];
     const widths = [14, 24, 35, 8, 17, 17, 15, 15, 17, 9, 17];
-    y += drawPdfRow(doc, headers, widths, 10, y, true);
+    y += drawPdfRow(doc, headers, widths, 10, y, true, true);
     receiptRows.forEach(({ entry, row }) => {
       if (y > 252) {
         doc.addPage();
         y = 24;
-        y += drawPdfRow(doc, headers, widths, 10, y, true);
+        y += drawPdfRow(doc, headers, widths, 10, y, true, true);
       }
       y += drawPdfRow(doc, [
         formatDate(entry.date),
@@ -1561,9 +1563,9 @@ export default function Home() {
         currency(row.profit),
         `${row.professionalPercent.toLocaleString("pt-BR", { maximumFractionDigits: 2 })}%`,
         currency(row.professionalValue)
-      ], widths, 10, y, false);
+      ], widths, 10, y, false, true);
     });
-    y = drawProfessionalReceiptFormulas(doc, Math.min(y + 6, 230));
+    y = drawProfessionalReceiptFormulas(doc, y + 6);
     y = Math.min(y + 20, 268);
     doc.line(55, y, 155, y);
     doc.text("Assinatura da profissional", 78, y + 8);
@@ -3722,7 +3724,7 @@ async function imageToDataUrl(src: string) {
   }
 }
 
-function drawPdfRow(doc: jsPDF, values: string[], widths: number[], x: number, y: number, header: boolean) {
+function drawPdfRow(doc: jsPDF, values: string[], widths: number[], x: number, y: number, header: boolean, professionalReceipt = false) {
   let currentX = x;
   doc.setFillColor(255, 255, 255);
   doc.setDrawColor(210, 210, 210);
@@ -3732,11 +3734,16 @@ function drawPdfRow(doc: jsPDF, values: string[], widths: number[], x: number, y
   const rowHeight = header ? 8 : Math.max(11, Math.max(...splitValues.map((lines) => lines.length)) * 4 + 4);
   splitValues.forEach((text, index) => {
     const width = widths[index];
-    doc.setFillColor(255, 255, 255);
-    doc.setDrawColor(210, 210, 210);
+    if (professionalReceipt && header) doc.setFillColor(184, 134, 43);
+    else doc.setFillColor(255, 255, 255);
+    if (professionalReceipt) doc.setDrawColor(232, 224, 209);
+    else doc.setDrawColor(210, 210, 210);
     doc.rect(currentX, y - 6, width, rowHeight, "F");
     doc.rect(currentX, y - 6, width, rowHeight, "S");
-    doc.setTextColor(0, 0, 0);
+    if (professionalReceipt && header) doc.setTextColor(255, 255, 255);
+    else if (professionalReceipt && values.length === 11 && [5, 6, 7].includes(index)) doc.setTextColor(185, 40, 40);
+    else if (professionalReceipt && values.length === 11 && index === 10) doc.setTextColor(0, 120, 75);
+    else doc.setTextColor(0, 0, 0);
     doc.text(text, currentX + 1, y - 1);
     currentX += width;
   });
@@ -3744,50 +3751,89 @@ function drawPdfRow(doc: jsPDF, values: string[], widths: number[], x: number, y
 }
 
 function drawProfessionalReceiptSummary(doc: jsPDF, values: { productCost: number; totalCost: number; totalPaid: number; totalMachineFee: number; totalDiscount: number; totalProfit: number; professionalValue: number }, x: number, y: number) {
-  const items = [
-    { label: "Custo produtos", value: values.productCost, color: [71, 85, 105] },
-    { label: "Desconto", value: values.totalDiscount, color: [220, 38, 38] },
-    { label: "Taxa maq.", value: values.totalMachineFee, color: [194, 65, 12] },
-    { label: "Custo total", value: values.totalCost, color: [71, 85, 105] },
-    { label: "Total recebido", value: values.totalPaid, color: [15, 23, 42] },
-    { label: "Lucro", value: values.totalProfit, color: [0, 139, 92] },
-    { label: "V. profissional", value: values.professionalValue, color: [99, 102, 241] }
+  const top = y - 6;
+  const costs = [
+    { label: "Custos dos produtos", value: values.productCost },
+    { label: "Descontos", value: values.totalDiscount },
+    { label: "Taxa de maquininha", value: values.totalMachineFee },
+    { label: "Custo total", value: values.totalCost }
   ];
-  const cardWidth = 27;
-  const cardHeight = 17;
-
-  items.forEach((item, index) => {
-    const currentX = x + (index * cardWidth);
-    doc.setFillColor(255, 255, 255);
-    doc.setDrawColor(226, 232, 240);
-    doc.roundedRect(currentX, y - 6, cardWidth - 2, cardHeight, 2, 2, "FD");
-    doc.setFontSize(6.5);
-    doc.setTextColor(100, 116, 139);
-    doc.text(item.label, currentX + 2, y - 1);
-    doc.setFontSize(8);
-    doc.setTextColor(item.color[0], item.color[1], item.color[2]);
-    doc.text(currency(item.value), currentX + 2, y + 6);
+  costs.forEach((item, index) => {
+    const left = x + index * 50;
+    doc.setDrawColor(230, 215, 187);
+    if (index === 3) doc.setFillColor(253, 244, 226);
+    else doc.setFillColor(255, 252, 247);
+    doc.roundedRect(left, top, 40, 22, 2, 2, "FD");
+    doc.setTextColor(185, 40, 40);
+    doc.setFont("helvetica", "normal");
+    doc.setFontSize(7.5);
+    doc.text(item.label, left + 3, top + 6);
+    doc.setFont("helvetica", "bold");
+    const amount = currency(item.value);
+    doc.setFontSize(11);
+    if (doc.getTextWidth(amount) > 34) doc.setFontSize(9);
+    doc.text(amount, left + 3, top + 16);
+    if (index < 3) {
+      doc.setFontSize(15);
+      doc.text(index === 2 ? "=" : "+", left + 45, top + 14, { align: "center" });
+    }
   });
+
+  const secondRow = top + 28;
+  doc.setDrawColor(230, 215, 187);
+  doc.setFillColor(253, 248, 238);
+  doc.roundedRect(x, secondRow, 92, 22, 2, 2, "FD");
+  doc.setFillColor(255, 255, 255);
+  doc.roundedRect(x + 98, secondRow, 92, 22, 2, 2, "FD");
+  doc.setFont("helvetica", "normal");
+  doc.setFontSize(8);
   doc.setTextColor(0, 0, 0);
-  return cardHeight + 2;
+  doc.text("Total recebido", x + 4, secondRow + 7);
+  doc.text("Lucro (% do recebido)", x + 102, secondRow + 7);
+  doc.setFont("helvetica", "bold");
+  doc.setFontSize(13);
+  doc.text(currency(values.totalPaid), x + 4, secondRow + 17);
+  const margin = values.totalPaid > 0 ? new Intl.NumberFormat("pt-BR", { maximumFractionDigits: 2, minimumFractionDigits: 2 }).format(values.totalProfit / values.totalPaid * 100) + "%" : "-";
+  doc.text(margin, x + 102, secondRow + 17);
+  doc.setFontSize(10);
+  doc.text(currency(values.totalProfit), x + 186, secondRow + 17, { align: "right" });
+
+  const professionalRow = top + 56;
+  doc.setDrawColor(198, 224, 209);
+  doc.setFillColor(242, 250, 245);
+  doc.roundedRect(x, professionalRow, 190, 22, 2, 2, "FD");
+  doc.setFillColor(0, 120, 75);
+  doc.rect(x, professionalRow + 3, 1, 16, "F");
+  doc.setTextColor(0, 120, 75);
+  doc.setFontSize(10);
+  doc.text("Valor profissional", x + 4, professionalRow + 13);
+  doc.setFontSize(20);
+  doc.text(currency(values.professionalValue), x + 186, professionalRow + 15, { align: "right" });
+  doc.setFont("helvetica", "normal");
+  doc.setTextColor(0, 0, 0);
+  return 78;
 }
 
 function drawProfessionalReceiptFormulas(doc: jsPDF, y: number) {
-  if (y > 228) {
+  if (y > 220) {
     doc.addPage();
     y = 24;
   }
-  doc.setDrawColor(226, 232, 240);
-  doc.setFillColor(248, 250, 252);
-  doc.roundedRect(10, y, 190, 24, 2, 2, "FD");
+  doc.setDrawColor(230, 215, 187);
+  doc.setFillColor(253, 248, 238);
+  doc.roundedRect(10, y, 190, 29, 2, 2, "FD");
   doc.setFontSize(7);
-  doc.setTextColor(71, 85, 105);
-  doc.text("Fórmulas utilizadas:", 14, y + 6);
-  doc.text("Custo total = custo dos produtos + taxa da maquininha", 14, y + 12);
-  doc.text("Lucro = valor recebido - custo total", 14, y + 17);
-  doc.text("Valor profissional = percentual sobre o lucro, conforme a divisão do desconto", 14, y + 22);
+  doc.setFont("helvetica", "bold");
+  doc.setTextColor(132, 91, 28);
+  doc.text("Cálculos do resumo", 14, y + 6);
+  doc.setFont("helvetica", "normal");
+  doc.setTextColor(71, 65, 56);
+  doc.text("Custo total = produtos + descontos + taxa de maquininha", 14, y + 11);
+  doc.text("Lucro = recebido - produtos - taxa (desconto já aplicado no recebido)", 14, y + 16);
+  doc.text("Margem = lucro / recebido x 100", 14, y + 21);
+  doc.text("Repasse = comissão sobre o lucro, conforme a divisão do desconto", 14, y + 26);
   doc.setTextColor(0, 0, 0);
-  return y + 24;
+  return y + 29;
 }
 
 function SummaryItem({ label, value, tone = "slate" }: { label: string; value: string; tone?: "slate" | "red" | "green" | "blue" | "violet" }) {
