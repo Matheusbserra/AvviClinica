@@ -58,6 +58,9 @@ try {
   assert.match(receiptPdf, /328,17/, "Displayed total cost includes products, discount and card fee");
   assert.match(receiptPdf, /671,83/, "The discount already applied to receipts must not reduce profit again");
   assert.match(receiptPdf, /74,65%/, "Profit margin uses the amount received");
+  assert.equal((receiptPdf.match(/671,83/g) ?? []).length, 1, "Only the detail table shows the profit amount");
+  assert.doesNotMatch(receiptPdf, /C.lculos do resumo|Margem =|Repasse =/, "The PDF omits the formulas panel");
+  assert.ok(receiptPdf.indexOf("Custos dos produtos") > receiptPdf.indexOf("Paciente QA"), "The compact summary follows the detail table");
   if (process.env.AVVI_TEST_PDF_PATH) await fs.copyFile(receiptPath, process.env.AVVI_TEST_PDF_PATH);
   await page.waitForFunction(key => JSON.parse(localStorage.getItem(key)).data.professional_receipts[0]?.total === 470.28, key);
   const data = await page.evaluate(key => JSON.parse(localStorage.getItem(key)).data, key);
